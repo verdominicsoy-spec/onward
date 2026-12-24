@@ -1,0 +1,149 @@
+import SwiftUI
+
+struct HomePanel: View {
+    @Environment(Session.self) private var session
+    @FocusState private var typing: Bool
+    @State private var sheet: Sheet?
+    private enum Sheet: Identifiable { case news, settings; var id: Self { self } }
+
+    var body: some View {
+        @Bindable var session = session
+        VStack(alignment: .leading, spacing: 14) {
+            if let slot = session.filling {
+                HStack {
+                    Text(slot == .home ? "Where's home?" : "Where's work?").font(.title2.bold())
+                    Spacer()
+                    Button("Cancel") { session.filling = nil; session.query = "" }
+                }
+            }
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.7))
+                TextField("Where to?", text: $session.query).focused($typing).submitLabel(.search).autocorrectionDisabled()
+                if !session.query.isEmpty {
+                    Button { session.query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .foregroundStyle(.white.opacity(0.7)).accessibilityLabel("Clear")
+                }
+            }
+            .font(.body).padding(.horizontal, 14).frame(minHeight: 48)
+            .background(.white.opacity(0.12), in: .capsule)
+
+            if let p = session.problem { Notice(text: p) }
+
+            if !session.query.isEmpty {
+                Rows {
+                    ForEach(session.finder.results, id: \.self) { r in
+                        Row(symbol: "mappin", title: r.title, detail: r.subtitle) { typing = false; session.pick(r) }
+                    }
+                }
+            } else if session.filling == nil {
+                HStack(spacing: 10) {
+                    quick("Home", "house.fill", session.memory.home, .home)
+                    quick("Work", "briefcase.fill", session.memory.work, .work)
+                }
+                if !session.memory.recents.isEmpty {
+                    Rows {
+                        ForEach(session.memory.recents.prefix(3)) { p in
+                            Row(symbol: "clock", title: p.name, detail: p.detail) { session.pick(p) }
+                        }
+                    }
+                }
+                HStack {
+                    Button { sheet = .news } label: {
+                        HStack(spacing: 4) { Text("Version \(News.version). \(News.log[0].name)"); Image(systemName: "chevron.right").imageScale(.small) }
+                    }
+                    Spacer()
+                    Button { sheet = .settings } label: { Image(systemName: "gearshape.fill").frame(width: 44, height: 32) }.accessibilityLabel("Settings")
+                }
+                .font(.footnote).foregroundStyle(.white.opacity(0.75)).buttonStyle(.plain)
+            }
+        }
+        .onChange(of: session.filling) { _, now in typing = now != nil }
+        .sheet(item: $sheet) { if $0 == .news { NewsSheet() } else { SettingsSheet() } }
+    }
+
+    private func quick(_ name: String, _ symbol: String, _ place: Place?, _ slot: Session.Slot) -> some View {
+        Button { session.goTo(place, orAsk: slot) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).foregroundStyle(Look.accent)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(name).font(.subheadline.weight(.semibold))
+                    Text(place?.name ?? "Add").font(.footnote).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14).frame(minHeight: 54).background(.white.opacity(0.1), in: .rect(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(Press())
+        .contextMenu { if place != nil { Button("Change \(name)", systemImage: "pencil") { session.filling = slot } } }
+    }
+}
+
+// MARK: Small shared pieces
+
+struct Press: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var still
+    func makeBody(configuration c: Configuration) -> some View {
+        c.label.contentShape(.rect).scaleEffect(c.isPressed && !still ? 0.97 : 1).brightness(c.isPressed ? 0.06 : 0)
+            .animation(.spring(duration: 0.25, bounce: 0.3), value: c.isPressed)
+    }
+}
+
+struct MainButton: View {
+    var title: String
+    var busy = false
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Group { if busy { ProgressView().tint(.black) } else { Text(title) } }
+                .font(.headline).foregroundStyle(.black).frame(maxWidth: .infinity, minHeight: 50).background(Look.accent, in: .capsule)
+        }
+        .buttonStyle(Press()).disabled(busy)
+    }
+}
+
+struct Notice: View {
+    var text: String
+    var body: some View { Label(text, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(Look.warn) }
+}
+
+struct Rows<Content: View>: View {
+    var max: CGFloat = 260
+    var spacing: CGFloat = 0
+    @ViewBuilder var content: Content
+    var body: some View {
+        Cap(max: max) {
+            ViewThatFits(in: .vertical) {
+                VStack(alignment: .leading, spacing: spacing) { content }
+                ScrollView { VStack(alignment: .leading, spacing: spacing) { content } }
+            }
+        }
+    }
+}
+
+/// As tall as what's inside, up to a limit. A plain maxHeight would leave a gap under short lists.
+private struct Cap: Layout {
+    var max: CGFloat
+    private func limit(_ p: ProposedViewSize) -> ProposedViewSize { .init(width: p.width, height: min(p.height ?? max, max)) }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { subviews.first?.sizeThatFits(limit(proposal)) ?? .zero }
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) { subviews.first?.place(at: b.origin, proposal: .init(b.size)) }
+}
+
+private struct Row: View {
+    var symbol: String, title: String, detail: String
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol).foregroundStyle(.white.opacity(0.7)).frame(width: 22)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.body).lineLimit(1)
+                    if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.white.opacity(0.7)).lineLimit(1) }
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 50)
+        }
+        .buttonStyle(Press())
+        .overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5).padding(.leading, 36) }
+    }
+}

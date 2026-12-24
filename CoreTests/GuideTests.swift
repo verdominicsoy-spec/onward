@@ -1,0 +1,174 @@
+import XCTest
+@testable import Core
+
+final class GuideTests: XCTestCase {
+    func load(_ n: String) throws -> [Trip] {
+        try Transitous.trips(from: Data(contentsOf: Bundle.module.url(forResource: "Fixtures/\(n)", withExtension: "json")!))
+    }
+
+    /// Replays a trip second by second. `blind` says when GPS is gone, `late` makes every ride run behind.
+    func replay(_ trip: Trip, late: TimeInterval = 0, blind: (Leg) -> Bool = { _ in false }) -> (log: [(Date, String)], guide: Guide, needs: [Need]) {
+        var now = trip.start, g = Guide(trip: trip, now: now), needs: [Need] = []
+        var log = g.begin(now: now).map { (now, $0.text) }
+        let firstRide = trip.legs.firstIndex { $0.mode != .walk } ?? 0
+        for (n, leg) in trip.legs.enumerated() {
+            let ride = leg.mode != .walk, shift = n >= firstRide ? late : 0
+            let stops = [leg.from] + leg.between + [leg.to]
+            var marks = [0.0]
+            for s in leg.between { marks.append(max(marks.last!, leg.path.locate(s.coord, from: marks.last!).along)) }
+            marks.append(leg.path.length)
+            let end = max(leg.end.addingTimeInterval(shift + (ride ? 25 : 0)), now)
+            while now < end && !g.finished {
+                let t = now.addingTimeInterval(-shift)
+                var d = 0.0, speed = 0.0
+                if t > leg.start {
+                    let i = stops.firstIndex { $0.time > t } ?? stops.count - 1
+                    let a = stops[max(0, i - 1)].time, b = stops[i].time, span = max(1, b.timeIntervalSince(a))
+                    let f = min(1, t.timeIntervalSince(a) / span)
+                    d = marks[max(0, i - 1)] + f * (marks[i] - marks[max(0, i - 1)])
+                    speed = f < 1 ? (marks[i] - marks[max(0, i - 1)]) / span : 0
+                }
+                let fix = blind(leg) ? nil : Fix(coord: leg.path.point(at: d), accuracy: 10, speed: speed, time: now)
+                let r = g.tick(now: now, fix: fix)
+                log += r.cues.map { (now, $0.text) }
+                if let n = r.need { needs.append(n) }
+                now += 1
+            }
+        }
+        for _ in 0..<60 where !g.finished { _ = { log += g.tick(now: now, fix: blind(trip.legs.last!) ? nil : Fix(coord: trip.legs.last!.to.coord, accuracy: 10, speed: 0, time: now)).cues.map { (now, $0.text) } }(); now += 1 }
+        return (log, g, needs)
+    }
+
+    func show(_ t: String, _ log: [(Date, String)]) { print("\n### \(t)"); for (d, s) in log { print(Say.clock(d), s) } }
+
+    func testReadsRealReplies() throws {
+        for f in ["manchester-sheffield", "london"] {
+            let trips = try load(f)
+            XCTAssertGreaterThan(trips.count, 3)
+            for l in trips.flatMap(\.legs) { XCTAssertLessThan(l.path.points[0].distance(to: l.from.coord), 400, l.from.name) }
+        }
+    }
+
+    func testEveryRealTripGetsYouThere() throws {
+        for f in ["manchester-sheffield", "london"] {
+            for (n, trip) in try load(f).enumerated() {
+                for late in [0.0, 420] {
+                    let r = replay(trip, late: late)
+                    if n == 0 { show("\(f) late \(Int(late))s", r.log) }
+                    XCTAssertTrue(r.guide.finished, "\(f) \(n) late \(late) stuck on leg \(r.guide.index)")
+                    XCTAssertEqual(r.needs, [], "\(f) \(n)")
+                    for ride in trip.rides {
+                        let name = Say.place(ride.to.name)
+                        XCTAssertTrue(r.log.contains { $0.1.contains("Your stop is next, \(name)") }, "\(f) \(n) late \(late) no warning for \(name)")
+                    }
+                }
+            }
+        }
+    }
+
+    func testWarningComesBeforeGettingOffEvenWhenLate() throws {
+        let trip = try load("manchester-sheffield")[0]
+        let r = replay(trip, late: 420), train = trip.rides.last!
+        let warn = r.log.first { $0.1.contains("Your stop is next, Sheffield") }!.0
+        let real = train.end.addingTimeInterval(420)
+        XCTAssertGreaterThan(real.timeIntervalSince(warn), 60)
+        XCTAssertLessThan(real.timeIntervalSince(warn), 240)
+    }
+
+    func testUndergroundWithNoSignal() throws {
+        let trip = try load("london").first { $0.rides.contains { $0.mode == .tube } && $0.rides.count > 1 }!
+        let r = replay(trip, blind: { $0.start >= trip.rides[0].start && $0 != trip.legs.last })
+        show("tube with no GPS", r.log)
+        XCTAssertTrue(r.guide.finished)
+        XCTAssertTrue(r.log.contains { $0.1.contains("This should be") })
+    }
+
+    func testWanderingOffAsksForANewWalk() throws {
+        let trip = try load("london")[0]
+        var g = Guide(trip: trip, now: trip.start), needs: [Need] = []
+        var c = trip.legs[0].from.coord
+        for s in 0..<90 {
+            c.lon += 0.000022; let now = trip.start.addingTimeInterval(Double(s))
+            if let n = g.tick(now: now, fix: Fix(coord: c, accuracy: 8, speed: 1.4, time: now)).need { needs.append(n) }
+        }
+        XCTAssertEqual(needs, [.newWalk])
+    }
+
+    func testMissingYourStopAsksForANewTrip() throws {
+        let trip = try load("manchester-sheffield")[0]
+        var g = Guide(trip: trip, now: trip.start), now = trip.start
+        while g.leg.mode == .walk { _ = g.skip(now: now) }
+        _ = g.skip(now: now); _ = g.skip(now: now) // on the bus, then marked as off
+        XCTAssertEqual(g.leg.mode, .walk)
+        var c = g.leg.from.coord, needs: [Need] = []
+        for _ in 0..<80 { c.lat += 0.00009; now += 1; if let n = g.tick(now: now, fix: Fix(coord: c, accuracy: 10, speed: 10, time: now)).need { needs.append(n) } }
+        XCTAssertEqual(needs, [.newTrip])
+    }
+
+    func testSimpleBeatsAFiddlyTripThatSavesAMinute() throws {
+        let trips = try load("manchester-sheffield")
+        let c = Ranking.rank(trips, leaving: trips[0].start)
+        XCTAssertEqual(c[0].badge, .simple)
+        XCTAssertEqual(c[0].trip.changes, trips.map(\.changes).min())
+    }
+
+    func testNoSignalFallsBackToALaterSavedTrip() throws {
+        let trips = try load("manchester-sheffield"), missed = trips[0].rides.last!
+        let r = Rescue.find(in: trips, near: missed.from.coord, after: missed.start.addingTimeInterval(60))
+        XCTAssertNotNil(r)
+        XCTAssertGreaterThan(r!.rides[0].start, missed.start)
+        XCTAssertEqual(r!.end, trips.first { $0.legs.last == r!.legs.last }!.end)
+        XCTAssertNil(Rescue.find(in: trips, near: Coord(lat: 50, lon: 0), after: missed.start))
+    }
+
+    func testWalkingAllTheWay() {
+        let a = Coord(lat: 53.4794, lon: -2.2453), corner = Coord(lat: 53.4794, lon: -2.2407), b = Coord(lat: 53.4763, lon: -2.2407)
+        let p = Path([a, corner, b])
+        let t = Trip.onFoot(from: a, to: b, path: p, moves: Turns.find(path: p, pieces: []), duration: 500, start: Date())
+        let r = replay(t)
+        XCTAssertTrue(r.guide.finished)
+        XCTAssertTrue(r.log.contains { $0.1 == "Turn right." }, "\(r.log)")
+        XCTAssertEqual(r.log.last?.1, "You've arrived.")
+    }
+
+    func testATripSurvivesTheAppClosing() throws {
+        let trip = try load("london")[0]
+        var g = Guide(trip: trip, now: trip.start); _ = g.skip(now: trip.start)
+        let back = try JSONDecoder().decode(Guide.self, from: JSONEncoder().encode(g))
+        XCTAssertEqual(back.index, 1); XCTAssertEqual(back.trip, trip)
+    }
+
+    /// Asks the real service. Run with LIVE=1 swift test --filter Live
+    func testLiveSearches() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["LIVE"] == "1")
+        let s = Transitous(userAgent: "Onward/test"), day = Date().addingTimeInterval(86400 * 12)
+        let a = Coord(lat: 53.4794, lon: -2.2453), b = Coord(lat: 53.5769, lon: -2.4282)
+        let any = try await s.plan(from: a, to: b, at: day)
+        let bus = try await s.plan(from: a, to: b, at: day, mix: Mix(trains: false, buses: true, trams: false))
+        let train = try await s.plan(from: a, to: b, at: day, mix: Mix(trains: true, buses: false, trams: false))
+        let arrive = try await s.plan(from: a, to: b, at: day, arriveBy: true)
+        for (n, t) in [("any", any), ("bus", bus), ("train", train), ("arrive", arrive)] {
+            print("LIVE", n, t.count, t.first.map { "\(Say.minutes($0.duration)) " + $0.legs.map { $0.mode.rawValue + $0.line }.joined(separator: ">") } ?? "none")
+            XCTAssertFalse(t.isEmpty, n)
+        }
+        XCTAssertTrue(bus.flatMap(\.rides).allSatisfy { $0.mode == .bus })
+        XCTAssertTrue(train.flatMap(\.rides).allSatisfy { $0.mode.onRails })
+        XCTAssertTrue(arrive.allSatisfy { $0.end <= day.addingTimeInterval(60) })
+    }
+
+    func testSpokenNames() {
+        XCTAssertEqual(Say.place("Flat Street/FS3"), "Flat Street")
+        XCTAssertEqual(Say.place("Paternoster Row/SS2"), "Paternoster Row")
+        XCTAssertEqual(Say.place("Baker Street Underground Station"), "Baker Street")
+        XCTAssertEqual(Say.minutes(3900), "1 hour 5")
+    }
+
+    func testBackupsAreInTheFuture() throws {
+        let trip = try load("manchester-sheffield")[0]
+        var g = Guide(trip: trip, now: trip.start)
+        while g.leg.mode != .train { _ = g.skip(now: trip.start) }
+        let t = g.leg.start; _ = g.skip(now: t)
+        XCTAssertEqual(g.backups(now: t).map(\.id), ["next", "off"])
+        XCTAssertTrue(g.backups(now: t).allSatisfy { $0.at > t })
+    }
+}

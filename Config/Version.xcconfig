@@ -1,0 +1,6 @@
+// Raise these with every update, and add an entry to App/News.swift
+MARKETING_VERSION = 0.1
+CURRENT_PROJECT_VERSION = 1
+
+// Your signing team. Tools/setup.sh writes it, and git ignores it.
+#include? "Local.xcconfig"

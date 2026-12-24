@@ -1,0 +1,130 @@
+import Foundation
+
+enum Mode: String, Codable, Sendable, CaseIterable {
+    case walk, bus, train, tube, tram, ferry, other
+
+    init(motis: String) {
+        switch motis {
+        case "WALK", "FOOT": self = .walk
+        case "BUS", "COACH": self = .bus
+        case "SUBWAY": self = .tube
+        case "TRAM": self = .tram
+        case "FERRY": self = .ferry
+        case let m where m.contains("RAIL") || m == "LONG_DISTANCE" || m == "SUBURBAN": self = .train
+        default: self = .other
+        }
+    }
+
+    var noun: String {
+        switch self {
+        case .walk: "walk"
+        case .bus: "bus"
+        case .train, .tube: "train"
+        case .tram: "tram"
+        case .ferry: "ferry"
+        case .other: "service"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .walk: "figure.walk"
+        case .bus: "bus.fill"
+        case .train: "train.side.front.car"
+        case .tube: "tram.fill.tunnel"
+        case .tram: "tram.fill"
+        case .ferry: "ferry.fill"
+        case .other: "arrow.triangle.swap"
+        }
+    }
+
+    var onRails: Bool { self == .train || self == .tube || self == .tram }
+}
+
+struct Stop: Codable, Hashable, Sendable {
+    var name: String
+    var coord: Coord
+    var time: Date
+    var platform: String?
+}
+
+/// One thing to do on a walk, such as a turn.
+struct Move: Codable, Hashable, Sendable {
+    var along: Double
+    var text: String
+    var symbol: String
+}
+
+struct Leg: Codable, Hashable, Sendable {
+    var mode: Mode
+    var from: Stop
+    var to: Stop
+    var line: String
+    var headsign: String
+    var company: String
+    /// Stops between getting on and getting off.
+    var between: [Stop]
+    var path: Path
+    var moves: [Move]
+    /// The same vehicle carries on under a new number.
+    var staysOn: Bool
+
+    var start: Date { from.time }
+    var end: Date { to.time }
+    var duration: TimeInterval { end.timeIntervalSince(start) }
+    var stopCount: Int { between.count + 1 }
+}
+
+struct Trip: Codable, Hashable, Sendable, Identifiable {
+    var legs: [Leg]
+    var start: Date { legs.first?.start ?? .distantPast }
+    var end: Date { legs.last?.end ?? .distantPast }
+    var duration: TimeInterval { end.timeIntervalSince(start) }
+    var rides: [Leg] { legs.filter { $0.mode != .walk } }
+    var changes: Int { max(0, rides.filter { !$0.staysOn }.count - 1) }
+    var walking: TimeInterval { legs.filter { $0.mode == .walk }.reduce(0) { $0 + $1.duration } }
+    var id: String {
+        "\(start.timeIntervalSince1970)-" + legs.map { "\($0.mode.rawValue)\($0.line)\($0.to.name)" }.joined(separator: "|")
+    }
+
+    /// Lower is better. A change has to save about 8 minutes to be worth it.
+    var hassle: Double { duration / 60 + Double(changes) * 8 + walking / 60 * 0.3 }
+}
+
+extension Trip {
+    /// The whole way on foot.
+    static func onFoot(from: Coord, to: Coord, path: Path, moves: [Move], duration: TimeInterval, start: Date) -> Trip {
+        Trip(legs: [Leg(mode: .walk, from: Stop(name: "Start", coord: from, time: start, platform: nil),
+                        to: Stop(name: "your destination", coord: to, time: start.addingTimeInterval(duration), platform: nil),
+                        line: "", headsign: "", company: "", between: [], path: path, moves: moves, staysOn: false)])
+    }
+}
+
+enum Badge: String, Sendable { case simple = "Simple and fast", fastest = "Fastest", leastWalking = "Least walking" }
+
+struct Choice: Identifiable, Hashable, Sendable {
+    var trip: Trip
+    var badge: Badge?
+    var id: String { trip.id }
+}
+
+enum Ranking {
+    /// The simple one first, then whatever beats it at something, then the rest by departure.
+    static func rank(_ trips: [Trip], leaving: Date) -> [Choice] {
+        var seen = Set<String>()
+        let unique = trips.filter { !$0.legs.isEmpty && seen.insert($0.id).inserted }
+        // Waiting at home counts too, or a quick trip in an hour would always win.
+        func cost(_ t: Trip) -> Double { t.hassle + max(0, t.start.timeIntervalSince(leaving)) / 60 * 0.8 }
+        guard let simple = unique.min(by: { cost($0) < cost($1) }) else { return [] }
+        var out = [Choice(trip: simple, badge: .simple)]
+        if let fast = unique.min(by: { $0.end < $1.end }), fast.end < simple.end.addingTimeInterval(-60) {
+            out.append(Choice(trip: fast, badge: .fastest))
+        }
+        if let lazy = unique.min(by: { $0.walking < $1.walking }), lazy.walking < simple.walking - 180,
+           !out.contains(where: { $0.id == lazy.id }) {
+            out.append(Choice(trip: lazy, badge: .leastWalking))
+        }
+        let rest = unique.filter { t in !out.contains { $0.id == t.id } }.sorted { $0.start < $1.start }
+        return out + rest.map { Choice(trip: $0, badge: nil) }
+    }
+}

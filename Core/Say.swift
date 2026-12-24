@@ -1,0 +1,51 @@
+import Foundation
+
+/// Turns data into words that sound right out loud.
+enum Say {
+    static func place(_ raw: String) -> String {
+        var s = raw
+        // Bus stop codes such as "Flat Street/FS3" mean nothing in your ear.
+        if let slash = s.lastIndex(of: "/"), s[s.index(after: slash)...].contains(where: \.isNumber) { s = String(s[..<slash]) }
+        for (a, b) in [(" Underground Station", ""), (" Rail Station", ""), (" DLR Station", "")] { s = s.replacingOccurrences(of: a, with: b) }
+        return s.trimmingCharacters(in: .whitespaces)
+    }
+
+    static func minutes(_ t: TimeInterval) -> String {
+        let m = max(1, Int((t / 60).rounded()))
+        if m < 60 { return m == 1 ? "1 minute" : "\(m) minutes" }
+        let h = m / 60, r = m % 60
+        return (h == 1 ? "1 hour" : "\(h) hours") + (r == 0 ? "" : " \(r)")
+    }
+
+    static func stops(_ n: Int) -> String { n == 1 ? "1 stop" : "\(n) stops" }
+
+    static func metres(_ d: Double) -> String {
+        if d >= 950 { return String(format: "%.1f kilometres", d / 1000).replacingOccurrences(of: ".0 ", with: " ") }
+        let step = d < 100 ? 10.0 : 50.0
+        return "\(Int(max(step, (d / step).rounded() * step))) metres"
+    }
+
+    static func clock(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB"); f.timeZone = TimeZone(identifier: "Europe/London"); f.dateFormat = "HH:mm"
+        return f.string(from: d)
+    }
+
+    /// "197 bus", "Jubilee line", "EMR train".
+    static func service(_ leg: Leg) -> String {
+        switch leg.mode {
+        case .tube: return leg.line.isEmpty ? "tube" : "\(leg.line) line"
+        case .train:
+            let who = leg.company.isEmpty ? leg.line : leg.company
+            return who.isEmpty ? "train" : "\(who) train"
+        default: return leg.line.isEmpty ? leg.mode.noun : "\(leg.line) \(leg.mode.noun)"
+        }
+    }
+
+    static func board(_ leg: Leg) -> String {
+        var s = "Take the \(service(leg))"
+        if !leg.headsign.isEmpty { s += " towards \(place(leg.headsign))" }
+        if let p = leg.from.platform { s += leg.mode == .bus ? ", from stand \(p)" : ", platform \(p)" }
+        return s
+    }
+}
