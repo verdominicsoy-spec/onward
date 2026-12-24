@@ -15,7 +15,9 @@ struct TripLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TripAttributes.self) { c in
             LockScreen(status: c.state, destination: c.attributes.destination, accent: (c.attributes.accent ?? .white).color)
-                .activityBackgroundTint(.black.opacity(0.55))
+                // Clay means the museum style, which is all the lock screen gets to know about it.
+                .fontDesign(c.attributes.accent == .clay ? .serif : nil)
+                .activityBackgroundTint(c.attributes.accent == .clay ? Color(red: 0.12, green: 0.12, blue: 0.11).opacity(0.85) : .black.opacity(0.55))
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { c in
             let s = c.state, accent = (c.attributes.accent ?? .white).color

@@ -24,6 +24,10 @@ final class Session {
     private(set) var guide: Guide?
     private(set) var status: Status?
     private(set) var lastSaid = ""
+    /// Looking for a new route.
+    private(set) var fixing = false
+    /// How that went, for a few seconds.
+    private(set) var note: String?
     /// Bumped when the map should reframe.
     private(set) var frame = 0
     /// Where the card sits on screen, so the map can keep the route clear of it.
@@ -35,7 +39,7 @@ final class Session {
     @ObservationIgnored private let maps = LegMaps()
     @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var search: Task<Void, Never>?
-    @ObservationIgnored private var fixing = false
+    @ObservationIgnored private var noted: Task<Void, Never>?
     @ObservationIgnored private var lastSaved = Date.distantPast
     @ObservationIgnored private let banner = Banner()
     @ObservationIgnored private var refresher: Task<Void, Never>?
@@ -278,12 +282,13 @@ final class Session {
     private func say(_ cues: [Cue]) {
         for c in cues {
             lastSaid = c.text
-            if !memory.muted { speaker.say(c.text) }
+            if !memory.muted { speaker.say(c.text, as: memory.voice) }
         }
         if cues.contains(where: \.urgent) { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
     }
 
-    func repeatLast() { speaker.hush(); speaker.say(lastSaid) }
+    func repeatLast() { speaker.hush(); speaker.say(lastSaid, as: memory.voice) }
+    func pickVoice(_ id: String) { memory.voice = id; memory.save(); speaker.hush(); speaker.say("In 200 metres, turn left. Then take the train, and I'll tell you when to get off.", as: id) }
     func toggleMute() { memory.muted.toggle(); if memory.muted { speaker.hush() }; memory.save() }
 
     private func keep(force: Bool) {
@@ -295,12 +300,15 @@ final class Session {
 
     private func finish(_ s: Status?) {
         clock?.cancel(); clock = nil
+        noted?.cancel(); note = nil
         locator.navigate(false)
         lock.end(s)
         maps.clear()
         memory.active = nil
         guide = nil; status = nil
+        let there = destination?.name
         back()
+        if s != nil, let there { jot("You've arrived at \(there).") }
         memory.save()
     }
 
@@ -308,7 +316,21 @@ final class Session {
 
     // MARK: When it goes wrong
 
-    func newRoute() { fix(.newTrip) }
+    func newRoute() {
+        if locator.fix == nil { tell(Cue(text: "Can't find where you are yet. Try again in a moment.")) } else { fix(.newTrip) }
+    }
+
+    /// Says it and shows it, so it isn't lost when the voice is off.
+    private func tell(_ c: Cue) {
+        say([c])
+        jot(c.text)
+    }
+
+    private func jot(_ text: String) {
+        note = text
+        noted?.cancel()
+        noted = Task { try? await Task.sleep(for: .seconds(10)); if !Task.isCancelled { note = nil } }
+    }
 
     private func fix(_ need: Need) {
         guard !fixing, let here = locator.fix?.coord, let to = destination else { return }
@@ -324,24 +346,24 @@ final class Session {
                 if let w {
                     g.replaceWalk(path: w.path, moves: w.moves, duration: w.duration, now: .now)
                     guide = g; frame += 1; maps.forget(g.index); maps.draw(g.trip, from: g.index)
-                    say([Cue(text: w.moves.first.map { "New route. \($0.text)." } ?? "New route. Keep going.")])
+                    tell(Cue(text: w.moves.first.map { "New route. \($0.text)." } ?? "New route. Keep going."))
                 } else {
                     g.replaceWalk(path: Path([here, goal]), moves: [], duration: here.distance(to: goal) / 1.2, now: .now)
                     guide = g; frame += 1; maps.forget(g.index); maps.draw(g.trip, from: g.index)
-                    say([Cue(text: "No signal for a new route. \(Rescue.point(from: here, to: goal))")])
+                    tell(Cue(text: "No signal for a new route. \(Rescue.point(from: here, to: goal))"))
                 }
             case .newTrip:
                 if let trips = try? await service.plan(from: here, to: to.coord, mix: memory.mix) + walkTrip(from: here, to: to.coord), let best = Ranking.rank(trips, leaving: .now).first {
                     memory.lastSearch = .init(to: to, trips: trips, made: .now)
                     let ready = await Walker.improve(best.trip)
                     guard guide != nil else { return }
-                    say([Cue(text: "New route. You'll get there at \(Say.clock(ready.end)).")])
+                    tell(Cue(text: "New route. You'll get there at \(Say.clock(ready.end))."))
                     run(Guide(trip: ready, now: .now), to: to, greet: true)
                 } else if guide != nil, let t = Rescue.find(in: memory.lastSearch?.trips ?? [], near: here, after: .now) {
-                    say([Cue(text: "No signal, so here's the next one I saved.")])
+                    tell(Cue(text: "No signal, so here's the next one I saved."))
                     run(Guide(trip: t, now: .now), to: to, greet: true)
                 } else if guide != nil {
-                    say([Cue(text: "Couldn't get a new route and nothing I saved fits. I'll need signal, so tap New route when you have some.")])
+                    tell(Cue(text: "Couldn't get a new route and nothing I saved fits. I'll need signal, so tap New route when you have some."))
                 }
             }
         }

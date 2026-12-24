@@ -55,6 +55,12 @@ final class LegMaps {
         let end = shot.point(for: points.last!)
         let image = UIGraphicsImageRenderer(size: size, format: UIGraphicsImageRendererFormat(for: o.traitCollection)).pngData { _ in
             shot.image.draw(at: .zero)
+            if Look.museum {
+                for (color, blend) in [(Look.mapInk, CGBlendMode.color), (Look.mapPaper, .multiply)] {
+                    UIColor(color).resolvedColor(with: o.traitCollection).setFill()
+                    UIRectFillUsingBlendMode(CGRect(origin: .zero, size: size), blend)
+                }
+            }
             UIColor(Theme.shared.shown.color).setStroke(); line.stroke()
             let stop = UIBezierPath(arcCenter: end, radius: 4.5, startAngle: 0, endAngle: 2 * .pi, clockwise: true)
             UIColor.black.setFill(); stop.fill(); UIColor.white.setStroke(); stop.lineWidth = 2; stop.stroke()

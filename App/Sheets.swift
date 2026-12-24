@@ -25,6 +25,8 @@ private struct NewsList: View {
 struct SettingsSheet: View {
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @State private var voices = Speaker.natural
     var body: some View {
         @Bindable var session = session
         @Bindable var theme = Theme.shared
@@ -46,8 +48,17 @@ struct SettingsSheet: View {
                 } header: { Text("Accent") } footer: {
                     Text("Colors your route, buttons and icons. The lock screen picks it up on your next trip.")
                 } }
-                Section { Toggle("Voice", isOn: Binding { !session.memory.muted } set: { _ in session.toggleMute() }).tint(.green) } footer: {
-                    Text("For a nicer voice, download a Premium English (UK) one in Settings, Accessibility, Read & Speak, Voices.")
+                Section { Toggle("Voice", isOn: Binding { !session.memory.muted } set: { _ in session.toggleMute() }).tint(.green)
+                    if !voices.isEmpty {
+                        Picker("Speaker", selection: Binding { voices.first { $0.identifier == session.memory.voice }?.identifier ?? voices[0].identifier } set: { session.pickVoice($0) }) {
+                            ForEach(voices, id: \.identifier) { Text($0.label).tag($0.identifier) }
+                        }
+                        .pickerStyle(.navigationLink)
+                    }
+                } footer: {
+                    Text(voices.isEmpty
+                         ? "This voice sounds robotic because iPhone doesn't come with a natural one. To get one free, open Settings, Accessibility, Read & Speak, Voices, English, and download one marked Premium. Horizon switches to it by itself."
+                         : "Pick one to hear it. Download more in Settings, Accessibility, Read & Speak, Voices.")
                 }
                 Section {
                     TextField("Email or website", text: $session.memory.contact).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -67,6 +78,8 @@ struct SettingsSheet: View {
             .navigationTitle("Settings")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { session.memory.save(); dismiss() } } }
         }
+        // Back from downloading a voice.
+        .onChange(of: phase) { _, now in if now == .active { voices = Speaker.natural } }
         // An open sheet keeps its old light or dark unless it's told too.
         .preferredColorScheme(Look.scheme)
     }

@@ -28,6 +28,7 @@ struct GuidePanel: View {
                     Spacer()
                     figure("Arrive") { Text(Say.clock(s.arrival)).monospacedDigit() }
                 }
+                if let n = session.note { Label(n, systemImage: "info.circle").font(.subheadline).foregroundStyle(Look.accentText) }
                 if s.guessing { Notice(text: "No GPS, going by the timetable") }
 
                 HStack(spacing: 10) {
@@ -50,7 +51,7 @@ struct GuidePanel: View {
                 // End route sits farthest from a right thumb, so it's hard to hit by accident.
                 HStack(spacing: 10) {
                     small("End route", red: true) { ending = true }
-                    small("New route") { session.newRoute() }
+                    small(session.fixing ? "Looking…" : "New route") { session.newRoute() }.disabled(session.fixing)
                     if width != .regular { small(all ? "Hide steps" : "All steps") { withAnimation(.spring(duration: 0.4, bounce: 0.15)) { all.toggle() } } }
                 }
 

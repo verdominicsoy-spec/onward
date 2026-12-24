@@ -71,7 +71,7 @@ struct Path: Codable, Hashable, Sendable {
         return Path(out)
     }
 
-    /// Cut wherever it has bent 8 degrees. The map drops points inside a long line, which turns curves into corners, but never the ends.
+    /// Cut wherever it has bent 4 degrees. The map drops points inside a long line, which turns curves into corners, but never the ends.
     var pieces: [[Coord]] {
         guard points.count > 2 else { return [points] }
         var out: [[Coord]] = [], piece = [points[0]], first: Double?
@@ -79,7 +79,7 @@ struct Path: Codable, Hashable, Sendable {
             let d = points[i - 1].offset(to: points[i])
             if d.x != 0 || d.y != 0 {
                 let way = atan2(d.x, d.y)
-                if let f = first, abs(remainder(way - f, 2 * .pi)) > 8 * .pi / 180 {
+                if let f = first, abs(remainder(way - f, 2 * .pi)) > 4 * .pi / 180 {
                     out.append(piece); piece = [points[i - 1]]; first = way
                 } else if first == nil { first = way }
             }

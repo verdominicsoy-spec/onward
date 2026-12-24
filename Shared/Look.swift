@@ -9,10 +9,11 @@ enum Look {
 
     // Museum prints ink on paper by day and chalk on ink by night, so nothing may assume white text.
     @MainActor static var ink: Color { museum ? pair(0x141413, 0xF0EDE4) : .white }
-    @MainActor static var ground: Color { museum ? pair(0xE3DACC, 0x141413) : .black }
-    @MainActor static var card: Color { museum ? pair(0xF4F0E7, 0x211F1C) : Color(white: 0.11) }
-    /// Multiplied over the map, so it matches the card.
-    @MainActor static var wash: Color { pair(0xE3DACC, 0xFFDCB4) }
+    @MainActor static var ground: Color { museum ? pair(0xF0EEE6, 0x141413) : .black }
+    @MainActor static var card: Color { museum ? pair(0xFAF9F5, 0x1F1E1D) : Color(white: 0.11) }
+    /// The museum map is printed in one ink on one paper: this gives everything its hue, then the paper tints it. Both stay near gray, so clay is the only real color.
+    @MainActor static var mapInk: Color { pair(0xA2A19E, 0x5D5C5A) }
+    @MainActor static var mapPaper: Color { pair(0xF6F4EC, 0xEDEAE2) }
     /// Clay is too pale for small words on paper, so they get a darker one.
     @MainActor static var accentText: Color { museum ? pair(0x994021, 0xE8937A) : accent }
     @MainActor static var warn: Color { museum ? pair(0x94400D, 0xF0A860) : .orange }

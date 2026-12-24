@@ -14,6 +14,7 @@ struct Memory: Codable {
     // Anything added after version 0.1 must be optional, or older saves can't be read and everything is lost.
     var saved: [Place]?
     var reminder: Reminder?
+    var voice: String?
 
     struct Search: Codable { var to: Place; var trips: [Trip]; var made: Date }
     struct Reminder: Codable { var to: Place; var at: Date }

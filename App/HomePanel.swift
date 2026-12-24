@@ -32,6 +32,7 @@ struct HomePanel: View {
                 }
             }
 
+            if let n = session.note { Label(n, systemImage: "checkmark.circle").font(.subheadline).foregroundStyle(Look.accentText) }
             if let p = session.problem { Notice(text: p) }
 
             if !session.query.isEmpty {

@@ -5,9 +5,27 @@ struct TripMap: View {
     @Environment(Session.self) private var session
     @State private var frame = CGRect.zero
     @State private var nudge = 0.0
+    @State private var aim = 0
     @State private var camera: MapCameraPosition = .userLocation(fallback: .automatic)
 
     var body: some View {
+        Group {
+            if Look.museum {
+                MuseumMap(trip: session.trip, index: session.guide?.index ?? 0, destination: session.destination, insets: clear, target: target, aim: aim)
+            } else { classic }
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+        // Folding resizes the map and the card in steps, so wait for them to settle.
+        .task(id: [frame, session.card]) {
+            try? await Task.sleep(for: .milliseconds(350))
+            if !Task.isCancelled, session.trip != nil { reframe() }
+        }
+        .onChange(of: session.frame) { reframe() }
+        .onChange(of: session.chosen) { reframe() }
+        .ignoresSafeArea()
+    }
+
+    private var classic: some View {
         Map(position: $camera) {
             UserAnnotation()
             if let trip = session.trip {
@@ -32,17 +50,6 @@ struct TripMap: View {
         .mapStyle(.standard(elevation: .realistic, emphasis: .muted, pointsOfInterest: .including([.publicTransport])))
         .mapControls { MapCompass(); MapUserLocationButton() }
         .safeAreaPadding(clear)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
-        // Folding resizes the map and the card in steps, so wait for them to settle.
-        .task(id: [frame, session.card]) {
-            try? await Task.sleep(for: .milliseconds(350))
-            if !Task.isCancelled, session.trip != nil { reframe() }
-        }
-        .onChange(of: session.frame) { reframe() }
-        .onChange(of: session.chosen) { reframe() }
-        .ignoresSafeArea()
-        // Prints the map on the same paper as the card.
-        .overlay { if Look.museum { Look.wash.ignoresSafeArea().blendMode(.multiply).allowsHitTesting(false) } }
     }
 
     /// Room for the card, wherever the fold puts it.
@@ -53,16 +60,17 @@ struct TripMap: View {
         return .init(top: 0, leading: 0, bottom: frame.maxY - over.minY + 8, trailing: 0)
     }
 
+    /// The route or leg to show. Nothing means wherever you are.
+    private var target: MKMapRect? {
+        if let g = session.guide, !g.finished { return g.leg.mode == .walk ? nil : box(g.leg.path.points) }
+        return session.trip.map { box($0.legs.flatMap(\.path.points)) }
+    }
+
     private func reframe() {
         nudge = nudge == 0 ? 1 : 0
+        aim += 1
         withAnimation(.spring(duration: 0.7, bounce: 0.1)) {
-            if let g = session.guide, !g.finished {
-                camera = g.leg.mode == .walk ? .userLocation(fallback: .rect(box(g.leg.path.points))) : .rect(box(g.leg.path.points))
-            } else if let t = session.trip {
-                camera = .rect(box(t.legs.flatMap(\.path.points)))
-            } else {
-                camera = .userLocation(fallback: .automatic)
-            }
+            camera = target.map { .rect($0) } ?? .userLocation(fallback: session.guide.map { .rect(box($0.leg.path.points)) } ?? .automatic)
         }
     }
 
