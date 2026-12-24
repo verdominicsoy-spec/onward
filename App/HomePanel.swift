@@ -125,7 +125,8 @@ struct RoundButton: View {
 
 struct Notice: View {
     var text: String
-    var body: some View { Label(text, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(Look.warn) }
+    var font = Font.subheadline
+    var body: some View { Label(text, systemImage: "exclamationmark.triangle.fill").font(font).foregroundStyle(Look.warn).fixedSize(horizontal: false, vertical: true) }
 }
 
 struct Rows<Content: View>: View {
@@ -136,7 +137,10 @@ struct Rows<Content: View>: View {
         Cap(max: max) {
             ViewThatFits(in: .vertical) {
                 VStack(alignment: .leading, spacing: spacing) { content }
+                // Fades out at the bottom, so you can tell there's more.
                 ScrollView { VStack(alignment: .leading, spacing: spacing) { content } }
+                    .contentMargins(.bottom, 16, for: .scrollContent)
+                    .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 18) } }
             }
         }
     }

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ChoicesPanel: View {
     @Environment(Session.self) private var session
+    @Environment(\.horizontalSizeClass) private var width
     @State private var picking = false
 
     var body: some View {
@@ -34,8 +35,8 @@ struct ChoicesPanel: View {
             if session.searching && session.choices.isEmpty {
                 Finding().frame(maxWidth: .infinity, minHeight: 120).transition(.blurReplace)
             } else {
-                Rows(max: session.reminder == nil ? 260 : 232, spacing: 8) {
-                    ForEach(session.choices) { c in ChoiceRow(choice: c, on: c.id == session.chosen) { session.chosen = c.id } }
+                Rows(max: width == .regular ? 340 : session.reminder == nil ? 260 : 232, spacing: 8) {
+                    ForEach(session.choices) { c in ChoiceRow(choice: c, on: c.id == session.chosen, trouble: session.trouble(c.trip.legs)) { session.chosen = c.id } }
                 }
                 .opacity(session.searching ? 0.5 : 1)
             }
@@ -74,7 +75,7 @@ private struct Finding: View {
     var body: some View {
         VStack(spacing: 14) {
             if Look.museum && !still {
-                Horizon(value: along).frame(width: 120).onAppear { withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { along = 1 } }
+                Horizon(value: along).frame(width: 106, height: 20).onAppear { withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { along = 1 } }
             } else { ProgressView() }
             Text("Finding ways there")
         }
@@ -84,6 +85,7 @@ private struct Finding: View {
 private struct ChoiceRow: View {
     var choice: Choice
     var on: Bool
+    var trouble: String?
     var action: () -> Void
     var body: some View {
         let t = choice.trip
@@ -101,9 +103,9 @@ private struct ChoiceRow: View {
                     }
                 }
                 HStack(alignment: .firstTextBaseline) {
-                    Text(Say.minutes(t.duration)).font(.title3.weight(Look.heavy))
+                    Text(Say.minutes(t.duration)).font(.title3.weight(Look.heavy)).lineLimit(1).minimumScaleFactor(0.7)
                     Spacer()
-                    Text("\(Say.clock(t.start)) to \(Say.clock(t.end))").font(.subheadline).monospacedDigit().foregroundStyle(Look.ink.opacity(0.8))
+                    Text("\(Say.clock(t.start)) to \(Say.clock(t.end))").font(.subheadline).monospacedDigit().foregroundStyle(Look.ink.opacity(0.8)).layoutPriority(1)
                 }
                 Chain(trip: t)
                 // The first train is the one you have to find. Later ones are in the steps.
@@ -111,6 +113,7 @@ private struct ChoiceRow: View {
                     Label("\(Say.place(l.from.name)), \(p)", systemImage: "signpost.right.fill").font(.footnote).foregroundStyle(Look.ink.opacity(0.8)).lineLimit(1)
                         .transition(.blurReplace)
                 }
+                if let trouble { Notice(text: trouble, font: .footnote) }
             }
             .padding(14)
             .background(Look.ink.opacity(on ? 0.16 : 0.06), in: .rect(cornerRadius: 16, style: .continuous))
@@ -170,6 +173,8 @@ private struct WhenSheet: View {
                 Picker("When", selection: $kind) { Text("Now").tag(0); Text("Leave at").tag(1); Text("Arrive by").tag(2) }.pickerStyle(.segmented)
                 if kind > 0 { DatePicker("Time", selection: $date, in: Date()...) }
             }
+            .scrollContentBackground(Look.museum ? .hidden : .automatic)
+            .background(Look.museum ? Look.ground : .clear)
             .navigationTitle("When")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

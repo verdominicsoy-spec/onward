@@ -56,9 +56,9 @@ final class LegMaps {
         let image = UIGraphicsImageRenderer(size: size, format: UIGraphicsImageRendererFormat(for: o.traitCollection)).pngData { _ in
             shot.image.draw(at: .zero)
             if Look.museum {
-                for (color, blend) in [(Look.mapInk, CGBlendMode.color), (Look.mapPaper, .multiply)] {
-                    UIColor(color).resolvedColor(with: o.traitCollection).setFill()
-                    UIRectFillUsingBlendMode(CGRect(origin: .zero, size: size), blend)
+                for sheet in Look.mapSheets {
+                    UIColor(sheet.color).resolvedColor(with: o.traitCollection).setFill()
+                    UIRectFillUsingBlendMode(CGRect(origin: .zero, size: size), sheet.blend)
                 }
             }
             UIColor(Theme.shared.shown.color).setStroke(); line.stroke()

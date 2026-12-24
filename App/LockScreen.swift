@@ -9,6 +9,9 @@ final class LockScreen {
     private var planned: [String: Date] = [:]
 
     func start(_ s: Status, to: String) async {
+        // iOS won't start one from your pocket, so a new route takes over the one already showing.
+        if let activity, activity.activityState == .active, activity.attributes.destination == to, activity.attributes.accent == Theme.shared.shown { return update(s) }
+        if let old = Activity<TripAttributes>.activities.first(where: { $0.activityState == .active && $0.attributes.destination == to && $0.attributes.accent == Theme.shared.shown }) { activity = old; return update(s) }
         for old in Activity<TripAttributes>.activities { await old.end(nil, dismissalPolicy: .immediate) }
         activity = try? Activity.request(attributes: TripAttributes(destination: to, accent: Theme.shared.shown), content: content(s))
         shown = key(s)

@@ -23,8 +23,11 @@ struct Memory: Codable {
     private static let file = URL.applicationSupportDirectory.appending(path: "memory.json")
 
     static func load() -> Memory {
-        guard let d = try? Data(contentsOf: file), let m = try? JSONDecoder().decode(Memory.self, from: d) else { return Memory() }
-        return m
+        guard let d = try? Data(contentsOf: file) else { return Memory() }
+        if let m = try? JSONDecoder().decode(Memory.self, from: d) { return m }
+        // The next save would write over places that couldn't be read, so keep a copy.
+        try? d.write(to: file.deletingLastPathComponent().appending(path: "memory-unread.json"))
+        return Memory()
     }
 
     func save() {

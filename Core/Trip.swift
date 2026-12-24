@@ -82,6 +82,12 @@ struct Leg: Codable, Hashable, Sendable {
         if let p = from.platform { return (mode == .bus ? "stand " : "platform ") + p + (from.heading.map { ", \($0)" } ?? "") }
         return from.heading.map { "\($0) platform" }
     }
+    /// Its name in TfL's list of troubled lines. A bus can share a number with nothing there, but trains elsewhere can share a name.
+    func trouble(in bad: [String: String]) -> String? {
+        guard mode == .tube || mode == .train || mode == .tram, Platforms.station(from.code) != nil || ["elizabeth", "london overground"].contains(Platforms.plain(company)) else { return nil }
+        let name = Platforms.plain(line), hit = bad[name] ?? bad[Platforms.plain(company)]
+        return hit.map { "\(name == "dlr" ? "DLR" : Say.service(self).capitalizedFirst): \($0)" }
+    }
     /// National Rail's come from the timetable, and big stations often change them.
     var platformMayChange: Bool { mode == .train && Platforms.station(from.code) == nil }
     /// Track never turns sharply, but streets do, so only rails get curved.

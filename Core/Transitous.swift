@@ -84,7 +84,8 @@ struct Transitous: Sendable {
                 mode: mode,
                 from: stop(l.from, l.startTime, n == 0 && l.from.name == "START" ? "Start" : nil),
                 to: stop(l.to, l.endTime, n == last && l.to.name == "END" ? "your destination" : nil),
-                line: l.routeShortName ?? "", headsign: l.headsign ?? "",
+                line: l.routeShortName ?? "", // The Circle line ends where it starts, and "towards" the stop you're at is no help.
+                headsign: l.headsign.flatMap { Say.place($0) == Say.place(l.from.name) ? nil : $0 } ?? "",
                 company: (l.agencyName ?? "").replacingOccurrences(of: " (TfL)", with: ""),
                 between: (l.intermediateStops ?? []).map { stop($0, $0.arrival ?? $0.departure ?? l.startTime) },
                 path: path, moves: mode == .walk && !inside(i.legs, n) ? Turns.find(path: path, pieces: pieces) : [],

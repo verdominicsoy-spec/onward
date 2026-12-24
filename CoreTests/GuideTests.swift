@@ -160,7 +160,7 @@ final class GuideTests: XCTestCase {
         XCTAssertEqual(Say.place("Flat Street/FS3"), "Flat Street")
         XCTAssertEqual(Say.place("Paternoster Row/SS2"), "Paternoster Row")
         XCTAssertEqual(Say.place("Baker Street Underground Station"), "Baker Street")
-        XCTAssertEqual(Say.minutes(3900), "1 hour 5")
+        XCTAssertEqual(Say.minutes(3900), "1 hour 5 minutes")
     }
 
     func testClockIsTwelveHour() {
@@ -253,6 +253,42 @@ final class GuideTests: XCTestCase {
         XCTAssertTrue(Say.board(tube).hasSuffix("from platform 1, northbound"))
         tube.from.platform = nil
         XCTAssertTrue(Say.board(tube).hasSuffix("from the northbound platform"))
+    }
+
+    func testLiveTimes() throws {
+        let t = Date(timeIntervalSince1970: 1_790_000_000)
+        func due(_ id: String, _ s: Double, _ line: String = "northern") -> Platforms.Due { .init(lineId: line, vehicleId: id, expectedArrival: t + s) }
+        let here = [due("1", 60), due("2", 120), due("000", 200), due("3", 300), due("4", 30, "victoria")], there = [due("1", 400), due("3", 700), due("2", 10), due("000", 500), due("4", 90, "victoria")]
+        // Not the one going the other way, the unnamed one or another line's.
+        XCTAssertEqual(Platforms.match(here, there, line: "northern", anywhere: false), [t + 60, t + 300])
+        XCTAssertEqual(Platforms.match(here, [], line: "northern", anywhere: true).count, 4)
+        XCTAssertEqual(Platforms.stop("gb-dft-bods-london_490000077H"), "490000077H")
+        XCTAssertNil(Platforms.stop("gb_1800CSBS001"))
+
+        let trip = try load("london").first { $0.legs[0].mode == .walk && $0.legs.count > 1 }!
+        let now = trip.start
+        var g = Guide(trip: trip, now: now)
+        let ready = now + g.walkLeft(now), end = trip.legs[1].end
+        g.retime([ready - 30, ready + 90], now: now)
+        XCTAssertEqual(g.trip.legs[1].start, ready + 90)
+        XCTAssertEqual(g.trip.legs[1].end.timeIntervalSince(end), g.trip.legs[1].start.timeIntervalSince(trip.legs[1].start), accuracy: 0.01)
+        XCTAssertEqual(g.spare(now)!, 90, accuracy: 0.01)
+
+        // Getting on a Tube before the planned one means getting off sooner too.
+        let early = trip.legs[1].start - 540
+        _ = g.skip(now: early)
+        _ = g.skip(now: early)
+        XCTAssertTrue(g.boarded)
+        XCTAssertEqual(g.arrival.timeIntervalSince(early), trip.legs[1].duration, accuracy: 1)
+
+        // A Tube an hour late can't make the train after it, but on time it can.
+        for case let trip in try load("london") {
+            guard let i = trip.legs.firstIndex(where: { $0.mode != .walk }), i < 2, trip.legs[i].mode != .train, trip.legs.dropFirst(i + 1).contains(where: { $0.mode == .train }) else { continue }
+            var g = Guide(trip: trip, now: trip.start)
+            XCTAssertNil(g.missing)
+            g.retime([trip.legs[i].start + 3600], now: trip.start)
+            XCTAssertNotNil(g.missing)
+        }
     }
 
     /// Bad GPS, gaps, taps at random and the app being killed, over and over. Set HORIZON_TRIPS to a folder of saved replies to try more routes.

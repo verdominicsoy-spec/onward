@@ -5,6 +5,16 @@ enum News {
     struct Entry: Identifiable { var version: String, name: String, points: [String]; var id: String { version } }
 
     static let log = [
+        Entry(version: "0.2.4", name: "Live times", points: [
+            "Tube and London bus times are live now, and your trip moves to the next one you can catch",
+            "See delays on London lines before you pick a route and on the way",
+            "Horizon warns you when you're about to miss a train",
+            "In the museum style the card's top edge is the horizon, and your dot walks along it",
+            "Museum maps have blue water and green parks",
+            "The compass and location button sit under the clock, folded or not",
+            "All steps shows more steps when folded",
+            "Getting on an earlier Tube or bus counts down to the right time",
+        ]),
         Entry(version: "0.2.3", name: "Steady", points: [
             "Fixed a freeze when you wrote a note or typed with the classic style on",
             "Trips and alerts that aren't today say which day they are",

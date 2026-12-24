@@ -6,22 +6,27 @@ struct TripMap: View {
     @State private var frame = CGRect.zero
     @State private var nudge = 0.0
     @State private var aim = 0
+    @State private var settle = 0
+    @Namespace private var controls
     @State private var camera: MapCameraPosition = .userLocation(fallback: .automatic)
 
     var body: some View {
         Group {
             if Look.museum {
-                MuseumMap(trip: session.trip, index: session.guide?.index ?? 0, destination: session.destination, insets: clear, target: target, aim: aim)
+                MuseumMap(trip: session.trip, index: session.guide?.index ?? 0, destination: session.destination, insets: clear, dock: dock, target: target, aim: aim, settle: settle)
             } else { classic }
         }
-        // Folding resizes the map and the card in steps, so wait for them to settle.
-        .task(id: [frame, session.card]) {
+        // The card grows and shrinks all the time, so that alone never undoes your panning or turns the map back north.
+        .task(id: session.card) {
             try? await Task.sleep(for: .milliseconds(350))
-            if !Task.isCancelled, session.trip != nil { reframe() }
+            guard !Task.isCancelled, session.trip != nil else { return }
+            settle += 1
+            if !camera.positionedByUser, target != nil { reframe() }
         }
-        // A fold can stop the map halfway back to you. With no trip, only a fold re-aims it, so typing doesn't undo your panning.
+        // Folding resizes the map in steps, so wait for it to settle. It can also stop the map halfway back to you.
         .task(id: frame) {
             try? await Task.sleep(for: .milliseconds(350))
+            if !Task.isCancelled, session.trip != nil { return reframe() }
             guard !Task.isCancelled, session.trip == nil, let here = session.locator.last?.coordinate else { return }
             // Asking for you again while it thinks it's already there does nothing, so go to the spot first.
             camera = .region(.init(center: here, latitudinalMeters: 1500, longitudinalMeters: 1500))
@@ -36,7 +41,7 @@ struct TripMap: View {
     }
 
     private var classic: some View {
-        Map(position: $camera) {
+        Map(position: $camera, scope: controls) {
             UserAnnotation()
             if let trip = session.trip {
                 ForEach(Array(trip.legs.enumerated()), id: \.offset) { i, leg in
@@ -58,8 +63,31 @@ struct TripMap: View {
             if let d = session.destination { Annotation(d.name, coordinate: d.coord.cl, anchor: .bottom) { Pin() } }
         }
         .mapStyle(.standard(elevation: .realistic, emphasis: .muted, pointsOfInterest: .including([.publicTransport])))
-        .mapControls { MapCompass(); MapUserLocationButton() }
+        // Placed by hand below. On their own they end up wherever the card leaves room.
+        .mapControls {}
         .safeAreaPadding(clear)
+        .overlay(alignment: .bottomTrailing) {
+            if let dock {
+                let row = dock.across ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
+                row { MapCompass(scope: controls); MapUserLocationButton(scope: controls).buttonBorderShape(.circle) }
+                    .padding(.trailing, dock.right).padding(.bottom, dock.bottom)
+            }
+        }
+        .mapScope(controls)
+    }
+
+    /// Where the compass and location buttons go: under the Duo's clock column, folded or not, by a right thumb.
+    struct Dock: Equatable { var right: Double, bottom: Double, across = false }
+    private var dock: Dock? {
+        let card = session.card
+        guard card.width > 1, frame.width > 1 else { return nil }
+        // Half folded, the card has the other half to itself.
+        if !card.intersects(frame) { return Dock(right: 13, bottom: 13) }
+        // Beside the card, level with its bottom.
+        if card.width < frame.width * 0.6 { return Dock(right: 13, bottom: max(12, frame.maxY - card.maxY)) }
+        // Above the card, if there's room left under the column, which ends about 230 points down. The museum's card slopes away at the side, so follow it down.
+        let top = card.minY + (Look.museum ? 16 : 0), room = top - frame.minY - 230
+        return room < 52 ? nil : Dock(right: 26, bottom: frame.maxY - top + 8, across: room < 106)
     }
 
     /// Room for the card, wherever the fold puts it.
@@ -67,7 +95,7 @@ struct TripMap: View {
         let over = frame.intersection(session.card)
         guard !over.isNull, over.width > 1, over.height > 1 else { return .init() }
         if over.width < frame.width * 0.6 { return .init(top: 0, leading: 0, bottom: 0, trailing: frame.maxX - over.minX + 8) }
-        return .init(top: 0, leading: 0, bottom: frame.maxY - over.minY + 8, trailing: 0)
+        return .init(top: 0, leading: 0, bottom: frame.maxY - over.minY + 8, trailing: target == nil ? 0 : 72)
     }
 
     /// The route or leg to show. Nothing means wherever you are.

@@ -125,6 +125,45 @@ struct Guide: Codable, Sendable {
         said = said.filter { !$0.hasPrefix("move") && $0 != "strayed" }
     }
 
+    /// The ride you're waiting for or walking to.
+    var ahead: Int? {
+        let i = leg.mode == .walk ? index + 1 : index
+        return !finished && !boarded && i < trip.legs.count && trip.legs[i].mode != .walk ? i : nil
+    }
+
+    /// Time left on this walk, from where you are, or from the clock when that isn't known.
+    func walkLeft(_ now: Date) -> TimeInterval {
+        if blind(now) { return max(0, legStarted.addingTimeInterval(leg.duration).timeIntervalSince(now)) }
+        return leg.path.length > 0 ? max(0, leg.path.length - along) / leg.path.length * leg.duration : 0
+    }
+
+    /// Seconds between reaching the stop and your ride leaving. Negative means you'd miss it.
+    func spare(_ now: Date) -> TimeInterval? {
+        guard leg.mode == .walk, let i = ahead else { return nil }
+        return trip.legs[i].start.timeIntervalSince(now) - walkLeft(now)
+    }
+
+    /// The next train that won't wait, if the ride before it now gets in too late for it.
+    var missing: Leg? {
+        let first = leg.mode == .walk || !boarded ? (ahead ?? index) : index
+        guard !finished, first + 1 < trip.legs.count, let j = trip.legs.indices.dropFirst(first + 1).first(where: { trip.legs[$0].mode == .train && !trip.legs[$0].staysOn }) else { return nil }
+        return trip.legs[j - 1].end.addingTimeInterval(boarded ? delay : 0).timeIntervalSince(trip.legs[j].start) > 60 ? trip.legs[j] : nil
+    }
+
+    /// Swaps the timetable for live times. The first one you can reach becomes yours, and what follows moves with it, up to a train that won't wait.
+    mutating func retime(_ live: [Date], now: Date) {
+        guard let i = ahead, !trip.legs[i].staysOn else { return }
+        let ready = leg.mode == .walk ? now.addingTimeInterval(walkLeft(now)) : now.addingTimeInterval(-20)
+        guard let go = live.first(where: { $0 >= ready }) else { return }
+        let by = go.timeIntervalSince(trip.legs[i].start)
+        guard abs(by) > 20 else { return }
+        for j in i..<trip.legs.count {
+            if j > i, trip.legs[j].mode == .train { break }
+            trip.legs[j].from.time += by; trip.legs[j].to.time += by
+            for k in trip.legs[j].between.indices { trip.legs[j].between[k].time += by }
+        }
+    }
+
     private func blind(_ now: Date, after s: TimeInterval = 25) -> Bool {
         now.timeIntervalSince(lastGood ?? legStarted) > s
     }
@@ -162,6 +201,10 @@ struct Guide: Codable, Sendable {
         if leg.to.coord.distance(to: fix.coord) < max(25, min(fix.accuracy, 45)) || (away < 25 && leg.path.length - along < 15) {
             return (advance(now, prefix: ""), nil)
         }
+        // The Tube and buses come round again, but this one won't.
+        if let late = spare(now), late < -60, let ride = next, ride.mode == .train, now.timeIntervalSince(legStarted) > 90, once("tight") {
+            return ([Cue(text: "You're about \(Say.minutes(-late)) behind for the \(Say.service(ride)) at \(Say.clock(ride.start)). Speed up, or tap New route.")], nil)
+        }
         for (n, m) in leg.moves.enumerated().reversed() where m.along - along < 25 && m.along - along > -15 {
             if once("move\(n)") { return ([Cue(text: m.text + ".")], nil) }
             break
@@ -196,7 +239,8 @@ struct Guide: Codable, Sendable {
     private mutating func getOn(_ now: Date) -> Cue {
         boarded = true
         delay = now.timeIntervalSince(leg.start) - scheduled(at: along)
-        if delay < -60 { delay = -60 }
+        // A timetabled train never leaves early. Anything else can be an earlier one than planned.
+        if leg.mode == .train { delay = max(delay, -60) }
         said.insert("on")
         return Cue(text: "You're on the \(Say.service(leg)). Stay on for \(Say.stops(leg.stopCount)), about \(Say.minutes(arrival.timeIntervalSince(now))). Get off at \(Say.place(leg.to.name)).")
     }
@@ -316,9 +360,9 @@ struct Guide: Codable, Sendable {
 
     func status(now: Date) -> Status {
         let last = trip.legs.last!
-        let slip = leg.mode == .walk ? max(0, now.timeIntervalSince(leg.end)) : boarded ? delay : max(0, now.timeIntervalSince(leg.start))
+        let slip = leg.mode == .walk ? (next == nil ? now.addingTimeInterval(walkLeft(now)).timeIntervalSince(leg.end) : max(0, -(spare(now) ?? 0))) : boarded ? delay : max(0, now.timeIntervalSince(leg.start))
         // A late bus only makes you late if it eats the slack before the next one, which can't be known, so show the honest worst case.
-        let arrive = last.end.addingTimeInterval(max(0, slip))
+        let arrive = last.end.addingTimeInterval(leg.mode == .walk && next == nil ? slip : max(0, slip))
         let guess = blind(now) && leg.mode != .walk && boarded
         if finished {
             return Status(phase: .done, title: "You've arrived", detail: "", symbol: "checkmark", short: "Here", stopsLeft: nil, until: now, arrival: now, progress: 1, guessing: false)
@@ -327,11 +371,10 @@ struct Guide: Codable, Sendable {
             let m = leg.moves.first { $0.along > along - 5 }
             let remaining = max(0, leg.path.length - along)
             let goal = next == nil ? "your destination" : Say.place(leg.to.name)
-            let pace = leg.path.length > 0 ? remaining / leg.path.length * leg.duration : 0
             let gap = m.map { max(0, $0.along - along) } ?? remaining
             return Status(phase: .walking, title: m?.text ?? "Walk to \(goal)", detail: m == nil ? Say.metres(remaining) : "In \(Say.metres(gap)), towards \(goal)",
                           symbol: m?.symbol ?? "figure.walk", short: "\(Int((gap / 10).rounded()) * 10) m", stopsLeft: nil,
-                          until: now.addingTimeInterval(pace), arrival: arrive, progress: leg.path.length > 0 ? along / leg.path.length : 0, guessing: false)
+                          until: now.addingTimeInterval(walkLeft(now)), arrival: arrive, progress: leg.path.length > 0 ? along / leg.path.length : 0, guessing: false)
         }
         if !boarded {
             let plat = leg.platform?.capitalizedFirst

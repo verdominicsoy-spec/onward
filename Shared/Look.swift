@@ -11,9 +11,13 @@ enum Look {
     @MainActor static var ink: Color { museum ? pair(0x141413, 0xF0EDE4) : .white }
     @MainActor static var ground: Color { museum ? pair(0xF0EEE6, 0x141413) : .black }
     @MainActor static var card: Color { museum ? pair(0xFAF9F5, 0x1F1E1D) : Color(white: 0.11) }
-    /// The museum map is printed in one ink on one paper: this gives everything its hue, then the paper tints it. Both stay near gray, so clay is the only real color.
-    @MainActor static var mapInk: Color { pair(0xA2A19E, 0x5D5C5A) }
-    @MainActor static var mapPaper: Color { pair(0xF6F4EC, 0xEDEAE2) }
+    /// Laid over Apple's map in this order to print the museum's. By night Apple tints everything blue, streets too.
+    /// Water has the least green and red, so raising the green turns it from violet to slate, then more red and less blue bring only the streets back to gray.
+    /// The last one calms every color, so clay stays the loudest.
+    @MainActor static var mapSheets: [(blend: CGBlendMode, color: Color)] {
+        let calm = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex(0x5D5C58).opacity(0.45)) : UIColor(hex(0xA2A19B).opacity(0.22)) })
+        return [(.lighten, pair(0x000000, 0x002800)), (.plusLighter, pair(0x000000, 0x110000)), (.multiply, pair(0xF2F0E8, 0xF8F4AE)), (.color, calm)]
+    }
     /// Clay is too pale for small words on paper, so they get a darker one.
     @MainActor static var accentText: Color { museum ? pair(0x994021, 0xE8937A) : accent }
     @MainActor static var warn: Color { museum ? pair(0x94400D, 0xF0A860) : .orange }
@@ -48,6 +52,27 @@ struct CutPaper: Shape {
     }
 }
 
+/// A card whose top edge is the horizon. Horizon draws the same curve when it's inset by `side` and as tall as `rise`.
+struct Hill: Shape {
+    static let side: CGFloat = 34
+    var rise: CGFloat
+    var animatableData: CGFloat { get { rise } set { rise = newValue } }
+    func path(in r: CGRect) -> SwiftUI.Path {
+        let s = Self.side, top = r.minY + rise
+        // Where the ends of the curve would meet the sides if they ran on straight, so the corners join without a kink.
+        let shoulder = top + s * 4 * rise / max(1, r.width - 2 * s)
+        var p = SwiftUI.Path()
+        p.move(to: .init(x: r.minX + s, y: top))
+        p.addQuadCurve(to: .init(x: r.maxX - s, y: top), control: .init(x: r.midX, y: r.minY - rise))
+        p.addArc(tangent1End: .init(x: r.maxX, y: shoulder), tangent2End: .init(x: r.maxX, y: r.maxY), radius: s * 0.9)
+        p.addArc(tangent1End: .init(x: r.maxX, y: r.maxY), tangent2End: .init(x: r.minX, y: r.maxY), radius: s)
+        p.addArc(tangent1End: .init(x: r.minX, y: r.maxY), tangent2End: .init(x: r.minX, y: shoulder), radius: s)
+        p.addArc(tangent1End: .init(x: r.minX, y: shoulder), tangent2End: .init(x: r.minX + s, y: top), radius: s * 0.9)
+        p.closeSubpath()
+        return p
+    }
+}
+
 /// Progress as a walk over the horizon.
 struct Horizon: View, Animatable {
     var value: Double
@@ -63,7 +88,6 @@ struct Horizon: View, Animatable {
             Circle().fill(Look.accent).frame(width: 14, height: 14)
                 .position(x: g.size.width * t, y: g.size.height * (1 - 4 * t * (1 - t)))
         }
-        .frame(height: 20).padding(.horizontal, 7).padding(.top, 6)
         .accessibilityHidden(true)
     }
 }

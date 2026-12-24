@@ -14,7 +14,7 @@ enum Say {
         let m = max(1, Int((t / 60).rounded()))
         if m < 60 { return m == 1 ? "1 minute" : "\(m) minutes" }
         let h = m / 60, r = m % 60
-        return (h == 1 ? "1 hour" : "\(h) hours") + (r == 0 ? "" : " \(r)")
+        return (h == 1 ? "1 hour" : "\(h) hours") + (r == 0 ? "" : r == 1 ? " 1 minute" : " \(r) minutes")
     }
 
     static func stops(_ n: Int) -> String { n == 1 ? "1 stop" : "\(n) stops" }

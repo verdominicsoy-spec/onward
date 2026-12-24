@@ -89,7 +89,9 @@ private struct LockScreen: View {
     private var words: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(status.title).font(.headline).lineLimit(2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true)
-            Text(status.detail).font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+            // Beside the map, only the first part fits: "In 10 metres", without "towards Marble Arch".
+            ViewThatFits(in: .horizontal) { Text(status.detail); Text(status.detail.components(separatedBy: ", ")[0]) }
+                .font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
         }
     }
     @ViewBuilder private func countdown(_ side: TextAlignment) -> some View {

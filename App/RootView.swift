@@ -29,7 +29,8 @@ private struct PanelHolder: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { session.card = $0 }
                 .frame(maxWidth: open ? 360 : 520)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: open ? .bottomTrailing : .bottom)
+        // A card too tall for the screen grows up, not off the bottom.
+        .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: open ? .bottomTrailing : .bottom)
         .padding(12)
         .ignoresSafeArea(.container, edges: open ? [] : [.horizontal, .bottom])
         .animation(.spring(duration: 0.45, bounce: 0.18), value: session.screen)
@@ -40,7 +41,8 @@ private struct Panel: View {
     @Environment(Session.self) private var session
     @Environment(\.accessibilityReduceTransparency) private var solid
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 34, style: .continuous)
+        let rise: CGFloat = Look.museum ? 24 : 0
+        let shape = Look.museum ? AnyShape(Hill(rise: rise)) : AnyShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
         Group {
             switch session.screen {
             case .home: HomePanel()
@@ -50,11 +52,18 @@ private struct Panel: View {
         }
         // A card shares the screen with the map. Any bigger and its buttons fall off the bottom.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .padding(18)
+        .padding(18).padding(.top, rise == 0 ? 0 : session.screen == .guiding ? 22 : 14)
         .frame(maxWidth: .infinity)
         .transition(.blurReplace)
         .background { if solid || Look.museum { shape.fill(Look.card) } }
         .glassEffect(solid || Look.museum ? .identity : .regular.tint(.black.opacity(0.45)), in: shape)
         .clipShape(shape)
+        // On the edge, so half the dot stands above the card.
+        .overlay(alignment: .top) {
+            if rise > 0, session.screen == .guiding, let s = session.status {
+                Horizon(value: s.progress).frame(height: rise).padding(.horizontal, Hill.side)
+                    .animation(.linear(duration: 1), value: s.progress).allowsHitTesting(false).transition(.opacity)
+            }
+        }
     }
 }

@@ -17,8 +17,8 @@ enum Walker {
         for s in route.steps {
             if let c = s.polyline.coords.first { along = max(along, path.locate(c, from: along).along) }
             let text = s.instructions.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
-            // The app announces the arrival itself.
-            if !text.isEmpty, !text.lowercased().contains("destination"), !text.lowercased().hasPrefix("arrive") {
+            // The app announces the arrival itself, and "Proceed to the route" says nothing.
+            if !text.isEmpty, !text.lowercased().hasPrefix("proceed to"), !text.lowercased().contains("destination"), !text.lowercased().hasPrefix("arrive") {
                 moves.append(Move(along: along, text: text, symbol: symbol(text)))
             }
         }

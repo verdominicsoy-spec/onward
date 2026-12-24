@@ -1,7 +1,7 @@
 import MapKit
 import SwiftUI
 
-/// The museum style's map: one ink on one paper. SwiftUI's Map can't recolor itself, so this is the UIKit one.
+/// The museum style's map: warm paper, quiet blue water and green parks. SwiftUI's Map can't recolor itself, so this is the UIKit one.
 /// The color goes inside the map, because a real iPhone can skip a blend mode between the map and a view above it.
 struct MuseumMap: UIViewRepresentable {
     var trip: Trip?
@@ -9,10 +9,13 @@ struct MuseumMap: UIViewRepresentable {
     var index: Int
     var destination: Place?
     var insets: EdgeInsets
+    var dock: TripMap.Dock?
     /// What to show. Nothing means wherever you are.
     var target: MKMapRect?
     /// Raised to make it look at the target again.
     var aim: Int
+    /// Raised when the card changes size, which matters less than what you did to the map.
+    var settle: Int
     @Environment(\.colorScheme) private var scheme
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -32,11 +35,11 @@ struct MuseumMap: UIViewRepresentable {
         // The button resets its own corners, so round the view around it.
         let round = UIView(); round.backgroundColor = UIColor(Look.card); round.layer.cornerRadius = 22; round.clipsToBounds = true
         here.backgroundColor = .clear; here.translatesAutoresizingMaskIntoConstraints = false; round.addSubview(here)
-        c.here = round
         let stack = UIStackView(arrangedSubviews: [north, round])
         stack.axis = .vertical; stack.spacing = 10; stack.alignment = .center
         stack.translatesAutoresizingMaskIntoConstraints = false
         map.addSubview(stack)
+        c.stack = stack
         c.side = stack.trailingAnchor.constraint(equalTo: map.trailingAnchor)
         c.foot = stack.bottomAnchor.constraint(equalTo: map.bottomAnchor)
         NSLayoutConstraint.activate([
@@ -51,17 +54,15 @@ struct MuseumMap: UIViewRepresentable {
     func updateUIView(_ map: MKMapView, context: Context) {
         let c = context.coordinator
         c.target = target
-        // Just clear of the card, near a right thumb. Closed, it also stays left of the Duo's status column.
-        c.side?.constant = -(insets.bottom > 0 ? 84 : insets.trailing + 16)
-        c.foot?.constant = -(insets.bottom > 0 ? insets.bottom + 4 : 24)
-        // Closed, a framed route needs all the room there is.
-        c.here?.isHidden = target != nil && insets.bottom > 0
+        c.stack?.isHidden = dock == nil
+        if let dock { c.side?.constant = -dock.right; c.foot?.constant = -dock.bottom; c.stack?.axis = dock.across ? .horizontal : .vertical }
         let margins = UIEdgeInsets(top: 0, left: 8, bottom: insets.bottom, right: insets.trailing)
         if map.layoutMargins != margins { map.layoutMargins = margins }
 
         let drawn = Drawn(trip: trip, index: index, destination: destination?.id, dark: scheme == .dark)
         if c.drawn != drawn { c.drawn = drawn; draw(on: map, c) }
-        if c.aim != aim { c.aim = aim; c.look(map, animated: c.framed) }
+        if c.aim != aim { c.aim = aim; c.settle = settle; c.look(map, animated: c.framed) }
+        else if c.settle != settle { c.settle = settle; if target != nil, !c.moved { c.look(map, animated: true) } }
     }
 
     struct Drawn: Equatable { var trip: Trip?; var index: Int; var destination: String?; var dark: Bool }
@@ -77,7 +78,7 @@ struct MuseumMap: UIViewRepresentable {
         func add(_ o: MKOverlay, _ r: MKOverlayRenderer) { c.style[ObjectIdentifier(o)] = r; map.addOverlay(o, level: .aboveLabels) }
         if c.paper.isEmpty {
             let w = MKMapRect.world, corners = [MKMapPoint(x: w.minX, y: w.minY), .init(x: w.maxX, y: w.minY), .init(x: w.maxX, y: w.maxY), .init(x: w.minX, y: w.maxY)]
-            for blend in [CGBlendMode.color, .multiply] {
+            for blend in Look.mapSheets.map(\.blend) {
                 let sheet = MKPolygon(points: corners, count: 4), r = MKPolygonRenderer(polygon: sheet)
                 r.blendMode = blend
                 c.paper.append(r); c.style[ObjectIdentifier(sheet)] = r
@@ -85,7 +86,7 @@ struct MuseumMap: UIViewRepresentable {
             }
         }
         // Repainting the paper also clears the old route, which MapKit otherwise leaves behind until the map moves.
-        for (r, color) in zip(c.paper, [Look.mapInk, Look.mapPaper]) { r.fillColor = ink(color); r.setNeedsDisplay() }
+        for (r, sheet) in zip(c.paper, Look.mapSheets) { r.fillColor = UIColor(sheet.color).resolvedColor(with: traits); r.setNeedsDisplay() }
 
         var stops: [Stop] = []
         for (i, leg) in (trip?.legs ?? []).enumerated() {
@@ -128,10 +129,10 @@ struct MuseumMap: UIViewRepresentable {
                 Circle().fill(end ? Look.accent : Look.card).strokeBorder(Look.ink, lineWidth: 2.5).frame(width: size, height: size)
                 if !name.isEmpty {
                     Text(name).font(.system(size: 13, weight: .semibold, design: .serif)).foregroundStyle(Look.ink).lineLimit(2).multilineTextAlignment(.center)
-                        .frame(maxWidth: 130).fixedSize().padding(.horizontal, 6).padding(.vertical, 2).background(Look.card.opacity(0.85), in: CutPaper())
+                        .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 6).padding(.vertical, 2).background(Look.card.opacity(0.85), in: CutPaper())
                 }
             }.environment(\.colorScheme, scheme))
-            r.scale = scale
+            r.scale = scale; r.proposedSize = .init(width: 142, height: nil)
             return r.uiImage
         }
     }
@@ -144,11 +145,17 @@ struct MuseumMap: UIViewRepresentable {
         var aim: Int?
         var target: MKMapRect?
         var side: NSLayoutConstraint?, foot: NSLayoutConstraint?
-        weak var here: UIView?
+        weak var stack: UIStackView?
+        var settle = 0
+        /// You dragged the map somewhere yourself.
+        private(set) var moved = false
         /// False until it has shown something, so the first look doesn't fly in from space.
         private(set) var framed = false
 
         func look(_ map: MKMapView, animated: Bool) {
+            moved = false
+            // Turned to face the way you're going, it already follows you.
+            if target == nil, map.userTrackingMode == .followWithHeading { return }
             if let target {
                 map.setUserTrackingMode(.none, animated: false)
                 // On top of the layout margins, which already keep clear of the card.
@@ -161,6 +168,21 @@ struct MuseumMap: UIViewRepresentable {
             }
         }
 
+        func mapView(_ map: MKMapView, regionWillChangeAnimated animated: Bool) {
+            if map.subviews.first?.gestureRecognizers?.contains(where: { $0.state == .began || $0.state == .ended }) == true { moved = true }
+        }
+        /// MapKit sometimes stops moving with a strip at the edge still unpainted, so go over what's on screen once it's still.
+        private var touchUp: Task<Void, Never>?
+        func mapView(_ map: MKMapView, regionDidChangeAnimated animated: Bool) {
+            touchUp?.cancel()
+            touchUp = Task { [weak self, weak map] in
+                try? await Task.sleep(for: .seconds(1.2))
+                guard !Task.isCancelled, let self, let map else { return }
+                for r in paper { r.setNeedsDisplay(map.visibleMapRect) }
+            }
+        }
+        /// Your own dot goes over the names of stops.
+        func mapView(_ map: MKMapView, didAdd views: [MKAnnotationView]) { for v in views where v.annotation is MKUserLocation { v.zPriority = .max } }
         func mapView(_ map: MKMapView, didUpdate u: MKUserLocation) { if !framed { look(map, animated: false) } }
         func mapView(_ map: MKMapView, rendererFor o: MKOverlay) -> MKOverlayRenderer { style[ObjectIdentifier(o)] ?? MKOverlayRenderer(overlay: o) }
         func mapView(_ map: MKMapView, viewFor a: MKAnnotation) -> MKAnnotationView? {

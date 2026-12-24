@@ -30,6 +30,12 @@ final class Session {
     private(set) var fixing = false
     /// How that went, for a few seconds.
     private(set) var note: String?
+    /// Live times for the ride you're heading to, and when they were asked for.
+    private(set) var coming: [Date] = []
+    @ObservationIgnored private var asked = Date.distantPast
+    @ObservationIgnored private var askedFor: Leg?
+    /// London lines with problems right now.
+    private(set) var bad: [String: String] = [:]
     /// Bumped when the map should reframe.
     private(set) var frame = 0
     /// Where the card sits on screen, so the map can keep the route clear of it.
@@ -172,6 +178,7 @@ final class Session {
 
     /// The routes are already on screen, so these just appear as they're found.
     private func addPlatforms() async {
+        bad = await Platforms.shared.trouble()
         for c in choices {
             let t = await Platforms.shared.fill(c.trip)
             guard !Task.isCancelled else { return }
@@ -259,9 +266,27 @@ final class Session {
 
     private func tick() {
         guard var g = guide else { return }
+        listen(g)
+        let live = coming.filter { $0 > .now.addingTimeInterval(-20) }
+        if !live.isEmpty { g.retime(live, now: .now) }
         let was = g.index, out = g.tick(now: .now, fix: locator.fix)
         settle(g, cues: out.cues, moved: g.index != was)
         if let n = out.need { fix(n) }
+    }
+
+    /// Asks for live times every half minute, while there's a ride ahead to ask about.
+    private func listen(_ g: Guide) {
+        let ride = g.ahead.map { g.trip.legs[$0] }
+        if ride?.from.code != askedFor?.from.code || ride?.line != askedFor?.line { coming = []; asked = .distantPast; askedFor = ride }
+        guard let ride, asked.timeIntervalSinceNow < -30 else { return }
+        asked = .now
+        Task {
+            async let trouble = Platforms.shared.trouble()
+            let times = ride.start.timeIntervalSinceNow < 2400 ? await Platforms.shared.coming(ride) : []
+            bad = await trouble
+            // Without signal the last answer still holds: those trains are on their way.
+            if askedFor?.from.code == ride.from.code, askedFor?.line == ride.line, !times.isEmpty { coming = times }
+        }
     }
 
     func skip() {
@@ -276,6 +301,14 @@ final class Session {
         let was = g.index, cues = g.undo(now: .now)
         speaker.hush()
         settle(g, cues: cues, moved: g.index != was)
+    }
+
+    /// "Jubilee line: severe delays", for the rides still to come. Only true of right now, so not for trips later on.
+    func trouble(_ legs: some Collection<Leg>) -> String? {
+        guard let first = legs.first, first.start.timeIntervalSinceNow < 7200 else { return nil }
+        var seen: [String] = []
+        for t in legs.compactMap({ $0.trouble(in: bad) }) where !seen.contains(t) { seen.append(t) }
+        return seen.isEmpty ? nil : seen.joined(separator: "\n")
     }
 
     /// What Share sends. Plain text, so it works with anyone.
@@ -323,7 +356,7 @@ final class Session {
         lock.end(s)
         maps.clear()
         memory.active = nil
-        guide = nil; status = nil
+        guide = nil; status = nil; coming = []; askedFor = nil
         let there = destination?.name
         back()
         if s != nil, let there { jot("You've arrived at \(there).") }
@@ -374,9 +407,12 @@ final class Session {
                 if let trips = try? await service.plan(from: here, to: to.coord, mix: memory.mix) + walkTrip(from: here, to: to.coord), let best = Ranking.rank(trips, leaving: .now).first {
                     memory.lastSearch = .init(to: to, trips: trips, made: .now)
                     let ready = await Platforms.shared.fill(Walker.improve(best.trip))
+                    var g = Guide(trip: ready, now: .now)
+                    // Live times first, so the time it says is the time you see.
+                    if let i = g.ahead { g.retime(await Platforms.shared.coming(ready.legs[i]), now: .now) }
                     guard guide != nil else { return }
-                    tell(Cue(text: "New route. You'll get there at \(Say.clock(ready.end))."))
-                    run(Guide(trip: ready, now: .now), to: to, greet: true)
+                    tell(Cue(text: "New route. You'll get there at \(Say.clock(g.status(now: .now).arrival))."))
+                    run(g, to: to, greet: true)
                 } else if guide != nil, let t = Rescue.find(in: memory.lastSearch?.trips ?? [], near: here, after: .now) {
                     tell(Cue(text: "No signal, so here's the next one I saved."))
                     run(Guide(trip: t, now: .now), to: to, greet: true)
