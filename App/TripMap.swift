@@ -14,15 +14,25 @@ struct TripMap: View {
                 MuseumMap(trip: session.trip, index: session.guide?.index ?? 0, destination: session.destination, insets: clear, target: target, aim: aim)
             } else { classic }
         }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
         // Folding resizes the map and the card in steps, so wait for them to settle.
         .task(id: [frame, session.card]) {
             try? await Task.sleep(for: .milliseconds(350))
             if !Task.isCancelled, session.trip != nil { reframe() }
         }
+        // A fold can stop the map halfway back to you. With no trip, only a fold re-aims it, so typing doesn't undo your panning.
+        .task(id: frame) {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled, session.trip == nil, let here = session.locator.last?.coordinate else { return }
+            // Asking for you again while it thinks it's already there does nothing, so go to the spot first.
+            camera = .region(.init(center: here, latitudinalMeters: 1500, longitudinalMeters: 1500))
+            try? await Task.sleep(for: .milliseconds(50))
+            if !Task.isCancelled, session.trip == nil { reframe() }
+        }
         .onChange(of: session.frame) { reframe() }
         .onChange(of: session.chosen) { reframe() }
+        // The keyboard never moves the map. It measures the space it's in, not itself: its own size depends on the answer, and with a keyboard up that went round forever.
         .ignoresSafeArea()
+        .background { Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }.ignoresSafeArea() }
     }
 
     private var classic: some View {

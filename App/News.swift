@@ -5,6 +5,14 @@ enum News {
     struct Entry: Identifiable { var version: String, name: String, points: [String]; var id: String { version } }
 
     static let log = [
+        Entry(version: "0.2.3", name: "Steady", points: [
+            "Fixed a freeze when you wrote a note or typed with the classic style on",
+            "Trips and alerts that aren't today say which day they are",
+            "Trips with lots of changes no longer push the card off the screen",
+            "The map finds you again after you fold or unfold",
+            "Search tells you when it finds nothing",
+            "Arrival time and buttons stay readable with very large text",
+        ]),
         Entry(version: "0.2.2", name: "Right platform", points: [
             "See your platform when you pick a route, on the way there and in the steps",
             "Tube and DLR platforms too, live from TfL",

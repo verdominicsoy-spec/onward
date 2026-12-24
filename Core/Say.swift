@@ -31,6 +31,19 @@ enum Say {
         return f.string(from: d)
     }
 
+    /// "tomorrow" or "Saturday". Nothing for today.
+    static func day(_ d: Date, now: Date = .now) -> String? {
+        var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Europe/London")!
+        guard let n = c.dateComponents([.day], from: c.startOfDay(for: now), to: c.startOfDay(for: d)).day, n > 0 else { return nil }
+        if n == 1 { return "tomorrow" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = c.timeZone; f.dateFormat = n < 7 ? "EEEE" : "MMM d"
+        return f.string(from: d)
+    }
+
+    /// The time, and the day too when it isn't today.
+    static func when(_ d: Date, now: Date = .now) -> String { clock(d) + (day(d, now: now).map { " \($0)" } ?? "") }
+
     /// "197 bus", "Jubilee line", "EMR train".
     static func service(_ leg: Leg) -> String {
         switch leg.mode {

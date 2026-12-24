@@ -4,6 +4,8 @@ import MapKit
 @MainActor @Observable
 final class Finder: NSObject, MKLocalSearchCompleterDelegate {
     private(set) var results: [MKLocalSearchCompletion] = []
+    /// Why there are no results, once a search has come back without any.
+    private(set) var nothing: String?
     @ObservationIgnored private let completer = MKLocalSearchCompleter()
 
     override init() {
@@ -17,7 +19,7 @@ final class Finder: NSObject, MKLocalSearchCompleterDelegate {
 
     func type(_ s: String, near: CLLocationCoordinate2D?) {
         if let near { completer.region = .init(center: near, latitudinalMeters: 40_000, longitudinalMeters: 40_000) }
-        if s.isEmpty { completer.cancel(); results = [] } else { completer.queryFragment = s }
+        if s.isEmpty { completer.cancel(); results = []; nothing = nil } else { completer.queryFragment = s }
     }
 
     func place(_ c: MKLocalSearchCompletion) async -> Place? {
@@ -26,6 +28,9 @@ final class Finder: NSObject, MKLocalSearchCompleterDelegate {
         return Place(name: c.title, detail: c.subtitle, coord: Coord(lat: at.latitude, lon: at.longitude))
     }
 
-    nonisolated func completerDidUpdateResults(_ c: MKLocalSearchCompleter) { MainActor.assumeIsolated { results = Array(c.results.prefix(8)) } }
-    nonisolated func completer(_ c: MKLocalSearchCompleter, didFailWithError error: Error) { MainActor.assumeIsolated { results = [] } }
+    nonisolated func completerDidUpdateResults(_ c: MKLocalSearchCompleter) { MainActor.assumeIsolated { results = Array(c.results.prefix(8)); nothing = results.isEmpty ? "No places found" : nil } }
+    nonisolated func completer(_ c: MKLocalSearchCompleter, didFailWithError error: Error) {
+        let signal = (error as? MKError)?.code != .placemarkNotFound
+        MainActor.assumeIsolated { results = []; nothing = signal ? "Can't search right now. Check your signal." : "No places found" }
+    }
 }

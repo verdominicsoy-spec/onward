@@ -16,6 +16,7 @@ struct GuidePanel: View {
                         Text(s.title).font(.title2.weight(Look.heavy)).lineLimit(3).minimumScaleFactor(0.8).id(s.title).transition(.blurReplace)
                         Text(s.detail).font(.body).foregroundStyle(Look.ink.opacity(0.8))
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
                 .contentShape(.rect).onTapGesture { session.repeatLast() }
@@ -35,6 +36,7 @@ struct GuidePanel: View {
                     }
                     figure("Arrive") { Text(Say.clock(s.arrival)).monospacedDigit().contentTransition(.numericText()) }
                 }
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 if let n = session.note { Label(n, systemImage: "info.circle").font(.subheadline).foregroundStyle(Look.accentText) }
                 if s.guessing { Notice(text: "No GPS, going by the timetable") }
 
@@ -55,12 +57,15 @@ struct GuidePanel: View {
                         .buttonStyle(Press())
                     }
                 }
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 // End route sits farthest from a right thumb, so it's hard to hit by accident.
                 HStack(spacing: 10) {
                     small("End route", red: true) { ending = true }
                     small(session.fixing ? "Looking…" : "New route") { session.newRoute() }.disabled(session.fixing)
                     if width != .regular { small(all ? "Hide steps" : "All steps") { withAnimation(.spring(duration: 0.4, bounce: 0.15)) { all.toggle() } } }
                 }
+                // Three side by side can only grow so far before their names get cut off.
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
 
                 if width == .regular || all { Steps(guide: g) }
             }

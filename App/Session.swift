@@ -35,7 +35,7 @@ final class Session {
     /// Where the card sits on screen, so the map can keep the route clear of it.
     var card = CGRect.zero
 
-    @ObservationIgnored private let locator = Locator()
+    @ObservationIgnored let locator = Locator()
     @ObservationIgnored private let speaker = Speaker()
     @ObservationIgnored private let lock = LockScreen()
     @ObservationIgnored private let maps = LegMaps()

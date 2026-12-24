@@ -15,7 +15,7 @@ struct ChoicesPanel: View {
                     .buttonStyle(Press()).accessibilityLabel("Close")
             }
             HStack(spacing: 8) {
-                Button { picking = true } label: { chipBody(session.leave.map { "\(session.arriveBy ? "Arrive" : "Leave") \(Say.clock($0))" } ?? "Leave now", "clock", on: session.leave != nil) }
+                Button { picking = true } label: { chipBody(session.leave.map { "\(session.arriveBy ? "Arrive" : "Leave") \(Say.when($0))" } ?? "Leave now", "clock", on: session.leave != nil) }
                 Menu {
                     Toggle("Trains", systemImage: "train.side.front.car", isOn: $session.memory.mix.trains)
                     Toggle("Buses", systemImage: "bus.fill", isOn: $session.memory.mix.buses)
@@ -40,7 +40,7 @@ struct ChoicesPanel: View {
                 .opacity(session.searching ? 0.5 : 1)
             }
             if let c = session.choice {
-                if let at = session.reminder { Label("Alert set for \(Say.clock(at))", systemImage: "bell.fill").font(.footnote).foregroundStyle(Look.ink.opacity(0.8)) }
+                if let at = session.reminder { Label("Alert set for \(Say.when(at))", systemImage: "bell.fill").font(.footnote).foregroundStyle(Look.ink.opacity(0.8)) }
                 HStack(spacing: 10) {
                     if session.reminder != nil || c.trip.start.timeIntervalSinceNow > 60 {
                         RoundButton(symbol: session.reminder != nil ? "bell.fill" : "bell", label: session.reminder != nil ? "Remove alert" : "Alert me when it's time to leave") { session.toggleReminder() }
@@ -121,10 +121,11 @@ private struct ChoiceRow: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    /// Nothing for trips hours away, where the clock time says it better.
+    /// Trips hours away only need the day, and only when it isn't today.
     private func leaveText(_ now: Date) -> String? {
         let left = choice.trip.start.timeIntervalSince(now)
-        return left > 7200 ? nil : left > 60 ? "Leave in \(Say.minutes(left))" : "Leave now"
+        if left > 7200 { return Say.day(choice.trip.start, now: now).map { "Leave \($0)" } }
+        return left > 60 ? "Leave in \(Say.minutes(left))" : "Leave now"
     }
 }
 
@@ -136,18 +137,21 @@ private struct Chain: View {
         ViewThatFits(in: .horizontal) {
             row(legs.map(\.element), full: true)
             row(legs.map(\.element), full: false)
-            row(legs.map(\.element).filter { $0.mode != .walk }, full: false)
+            row(trip.rides, full: false)
+            row(trip.rides, full: false, buses: false)
+            // Something always has to fit, or the whole card grows off the screen.
+            Text("\(trip.changes) changes")
         }
         .font(.footnote.weight(.medium)).foregroundStyle(Look.ink.opacity(0.85))
     }
-    private func row(_ legs: [Leg], full: Bool) -> some View {
+    private func row(_ legs: [Leg], full: Bool, buses: Bool = true) -> some View {
         HStack(spacing: 6) {
             ForEach(Array(legs.enumerated()), id: \.offset) { i, l in
                 if i > 0 { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Look.ink.opacity(0.5)) }
                 HStack(spacing: 4) {
                     Image(systemName: l.mode.symbol)
                     if l.mode == .walk { Text("\(max(1, Int(l.duration / 60)))") }
-                    else if full || l.mode == .bus { Text(l.mode == .train ? (l.company.isEmpty ? l.line : l.company) : l.line).lineLimit(1) }
+                    else if full || (buses && l.mode == .bus) { Text(l.mode == .train ? (l.company.isEmpty ? l.line : l.company) : l.line).lineLimit(1) }
                 }
             }
         }

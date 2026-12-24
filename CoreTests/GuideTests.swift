@@ -166,6 +166,8 @@ final class GuideTests: XCTestCase {
     func testClockIsTwelveHour() {
         let day = ISO8601DateFormatter().date(from: "2026-12-24T00:05:00Z")!
         XCTAssertEqual(Say.clock(day), "12:05 AM")
+        XCTAssertEqual(Say.when(day, now: day.addingTimeInterval(-600)), "12:05 AM tomorrow")
+        XCTAssertNil(Say.day(day.addingTimeInterval(23 * 3600), now: day))
         XCTAssertEqual(Say.clock(day.addingTimeInterval(12 * 3600)), "12:05 PM")
         XCTAssertEqual(Say.clock(day.addingTimeInterval(18.5 * 3600)), "6:35 PM")
     }
@@ -251,5 +253,38 @@ final class GuideTests: XCTestCase {
         XCTAssertTrue(Say.board(tube).hasSuffix("from platform 1, northbound"))
         tube.from.platform = nil
         XCTAssertTrue(Say.board(tube).hasSuffix("from the northbound platform"))
+    }
+
+    /// Bad GPS, gaps, taps at random and the app being killed, over and over. Set HORIZON_TRIPS to a folder of saved replies to try more routes.
+    func testNothingBreaksTheGuide() throws {
+        struct Dice: RandomNumberGenerator { var s: UInt64; mutating func next() -> UInt64 { s = s &* 6364136223846793005 &+ 1442695040888963407; return (s ^ (s >> 29)) &* 0x9E3779B97F4A7C15 } }
+        var trips = try load("manchester-sheffield") + load("london")
+        if let dir = ProcessInfo.processInfo.environment["HORIZON_TRIPS"] {
+            for f in try FileManager.default.contentsOfDirectory(atPath: dir) { trips += try Transitous.trips(from: Data(contentsOf: URL(fileURLWithPath: dir + "/" + f))) }
+        }
+        for (n, trip) in trips.enumerated() {
+            for run in 0..<6 {
+                var dice = Dice(s: UInt64(n * 100 + run + 1)), now = trip.start, g = Guide(trip: trip, now: now), gap = 0
+                let taps = run >= 3, noise = [5.0, 25, 60][run % 3]
+                _ = g.begin(now: now)
+                let end = trip.end.addingTimeInterval(1800)
+                while now < end, !g.finished {
+                    let leg = trip.legs.last { $0.start <= now } ?? trip.legs[0]
+                    let part = min(1, max(0, now.timeIntervalSince(leg.start) / max(1, leg.duration)))
+                    let at = leg.path.point(at: leg.path.length * part)
+                    if gap > 0 { gap -= 1 } else if Int.random(in: 0..<200, using: &dice) == 0 { gap = Int.random(in: 5...90, using: &dice) }
+                    let off = { Double.random(in: -noise...noise, using: &dice) / 111_000 }
+                    let fix = gap > 0 ? nil : Fix(coord: Coord(lat: at.lat + off(), lon: at.lon + off()), accuracy: noise, speed: part < 1 ? leg.path.length / max(1, leg.duration) : 0, time: now)
+                    _ = g.tick(now: now, fix: fix)
+                    if taps, Int.random(in: 0..<300, using: &dice) == 0 { _ = Bool.random(using: &dice) ? g.skip(now: now) : g.undo(now: now) }
+                    if Int.random(in: 0..<400, using: &dice) == 0 { g = try JSONDecoder().decode(Guide.self, from: JSONEncoder().encode(g)) }
+                    let s = g.status(now: now)
+                    guard g.index < g.trip.legs.count, (0...1).contains(s.progress), s.arrival >= trip.start, !s.title.isEmpty else { return XCTFail("trip \(n) run \(run): \(s)") }
+                    _ = g.backups(now: now)
+                    now += 1
+                }
+                if !taps { XCTAssertTrue(g.finished, "trip \(n) run \(run) stuck on leg \(g.index) of \(trip.legs.count), \(g.leg.mode), noise \(noise)") }
+            }
+        }
     }
 }

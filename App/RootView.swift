@@ -48,6 +48,8 @@ private struct Panel: View {
             case .guiding: GuidePanel()
             }
         }
+        // A card shares the screen with the map. Any bigger and its buttons fall off the bottom.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(18)
         .frame(maxWidth: .infinity)
         .transition(.blurReplace)

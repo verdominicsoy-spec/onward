@@ -37,6 +37,7 @@ struct HomePanel: View {
             if let p = session.problem { Notice(text: p) }
 
             if !session.query.isEmpty {
+                if let n = session.finder.nothing { Text(n).font(.subheadline).foregroundStyle(Look.ink.opacity(0.8)) }
                 Rows {
                     ForEach(session.finder.results, id: \.self) { r in
                         Row(symbol: "mappin", title: r.title, detail: r.subtitle) { typing = false; session.pick(r) }

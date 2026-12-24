@@ -91,7 +91,7 @@ struct NotesSheet: View {
                                 }
                             }
                             .accessibilityHint(n.done ? "Marks it as not done" : "Marks it as done")
-                            .swipeActions { Button("Delete", systemImage: "trash", role: .destructive) { withAnimation { notes.remove(n) } } }
+                            .swipeActions { Button("Delete", systemImage: "trash", role: .destructive) { withAnimation { notes.remove(n) } }.tint(.red) }
                         }
                     }
                 }
