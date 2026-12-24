@@ -5,6 +5,7 @@ import Foundation
 struct TripAttributes: ActivityAttributes {
     typealias ContentState = Status
     var destination: String
+    var accent: Accent?
 }
 
 extension Notification.Name { static let nextStep = Notification.Name("onward.nextStep") }
@@ -28,4 +29,14 @@ extension Status {
         case .done: nil
         }
     }
+}
+
+extension MapSpot {
+    static let size = CGSize(width: 124, height: 128)
+    /// The app draws the maps and the widget shows them, so they live in a folder both can open.
+    static var folder: URL? {
+        let app = (Bundle.main.bundleIdentifier ?? "").replacing(".widgets", with: "")
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.\(app)")?.appending(path: "Maps")
+    }
+    var url: URL? { Self.folder?.appending(path: file) }
 }

@@ -37,6 +37,15 @@ struct Status: Codable, Hashable, Sendable {
     var progress: Double
     /// No GPS, so this comes from the timetable.
     var guessing: Bool
+    /// The lock screen's map of this leg, once it's drawn.
+    var map: MapSpot?
+}
+
+/// A picture of the leg, and where you are on it from 0 to 1.
+struct MapSpot: Codable, Hashable, Sendable {
+    var file: String
+    var x: Double
+    var y: Double
 }
 
 /// Follows a trip and decides what to say. Holds no clocks, radios or speakers, so every trip can be replayed in a test.
@@ -56,6 +65,11 @@ struct Guide: Codable, Sendable {
     private var strayed = 0
     private var overshot = 0
     private var stopMarks: [Double] = []
+
+    /// Where you were before each tap on the button. Optional so trips saved by older versions still open.
+    private struct Step: Codable { var index: Int, boarded: Bool, delay: TimeInterval, along: Double, said: Set<String> }
+    private var past: [Step]?
+    var canUndo: Bool { !finished && past?.isEmpty == false }
 
     var leg: Leg { trip.legs[index] }
     var next: Leg? { index + 1 < trip.legs.count ? trip.legs[index + 1] : nil }
@@ -77,14 +91,29 @@ struct Guide: Codable, Sendable {
         guard !finished else { return ([], nil) }
         let good = fix.flatMap { $0.accuracy <= 65 && now.timeIntervalSince($0.time) < 15 ? $0 : nil }
         if good != nil { lastGood = now }
+        let was = (index, boarded)
+        // Only a tap can be a mistake, so there's nothing to undo once the trip has moved on by itself.
+        defer { if was != (index, boarded) { past = nil } }
         return leg.mode == .walk ? walk(now, good) : boarded ? ride(now, good) : wait(now, good)
     }
 
-    /// The "I'm on it", "I'm off" and "Next step" button.
+    /// The "I'm there", "I'm on it" and "I'm off" button, for when the app hasn't noticed by itself.
     mutating func skip(now: Date) -> [Cue] {
         guard !finished else { return [] }
+        past = (past ?? []) + [Step(index: index, boarded: boarded, delay: delay, along: along, said: said)]
         if leg.mode != .walk && !boarded { return [getOn(now)] }
         return advance(now, prefix: "")
+    }
+
+    /// Takes back the last tap on the button.
+    mutating func undo(now: Date) -> [Cue] {
+        guard canUndo, let p = past?.popLast() else { return [] }
+        index = p.index; boarded = p.boarded; delay = p.delay; along = p.along; said = p.said
+        strayed = 0; overshot = 0; legStarted = now
+        // Without GPS the timetable would move you straight on again. This gives it a moment.
+        lastGood = now
+        measureStops()
+        return [Cue(text: "OK, back a step. \(status(now: now).title).")]
     }
 
     mutating func replaceWalk(path: Path, moves: [Move], duration: TimeInterval?, now: Date) {

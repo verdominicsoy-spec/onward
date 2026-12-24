@@ -1,4 +1,6 @@
-# Onward
+# Horizon
+
+Called Onward until 0.2. The repository, bundle ID and links keep the old name, so updates still land on the same app.
 
 Maps for trains, buses and walking in the UK, with one voice for the whole trip. Made for iPhone Duo.
 

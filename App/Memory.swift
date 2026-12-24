@@ -11,8 +11,12 @@ struct Memory: Codable {
     var contact = ""
     var lastSearch: Search?
     var active: Active?
+    // Anything added after version 0.1 must be optional, or older saves can't be read and everything is lost.
+    var saved: [Place]?
+    var reminder: Reminder?
 
     struct Search: Codable { var to: Place; var trips: [Trip]; var made: Date }
+    struct Reminder: Codable { var to: Place; var at: Date }
     struct Active: Codable { var guide: Guide; var to: Place }
 
     private static let file = URL.applicationSupportDirectory.appending(path: "memory.json")

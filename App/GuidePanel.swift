@@ -4,6 +4,7 @@ struct GuidePanel: View {
     @Environment(Session.self) private var session
     @Environment(\.horizontalSizeClass) private var width
     @State private var all = false
+    @State private var ending = false
 
     var body: some View {
         if let s = session.status, let g = session.guide {
@@ -12,15 +13,15 @@ struct GuidePanel: View {
                     Image(systemName: s.symbol).font(.system(size: 30, weight: .semibold)).foregroundStyle(Look.accent).frame(width: 42)
                         .contentTransition(.symbolEffect(.replace))
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(s.title).font(.title2.bold()).lineLimit(3).minimumScaleFactor(0.8)
-                        Text(s.detail).font(.body).foregroundStyle(.white.opacity(0.8))
+                        Text(s.title).font(.title2.weight(Look.heavy)).lineLimit(3).minimumScaleFactor(0.8)
+                        Text(s.detail).font(.body).foregroundStyle(Look.ink.opacity(0.8))
                     }
                     Spacer(minLength: 0)
                 }
                 .contentShape(.rect).onTapGesture { session.repeatLast() }
                 .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityHint("Says the last direction again")
 
-                StepBar(value: s.progress)
+                if Look.museum { Horizon(value: s.progress) } else { StepBar(value: s.progress, color: Look.accent) }
 
                 HStack {
                     figure(s.phase == .waiting ? "Leaves in" : s.phase == .riding ? "Get off in" : "Walk left") { Countdown(until: s.until) }
@@ -30,34 +31,52 @@ struct GuidePanel: View {
                 if s.guessing { Notice(text: "No GPS, going by the timetable") }
 
                 HStack(spacing: 10) {
-                    if let b = s.button { MainButton(title: b) { session.skip() } }
-                    round(session.memory.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", session.memory.muted ? "Turn voice on" : "Turn voice off") { session.toggleMute() }
-                    Menu {
-                        Button("New route", systemImage: "arrow.triangle.branch") { session.newRoute() }
-                        Button("End trip", systemImage: "xmark", role: .destructive) { session.stop() }
-                    } label: { roundBody("ellipsis") }.accessibilityLabel("More")
+                    RoundButton(symbol: session.memory.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", label: session.memory.muted ? "Turn voice on" : "Turn voice off") { session.toggleMute() }
+                    if let t = session.shareText { ShareLink(item: t) { RoundButton.face("square.and.arrow.up") }.buttonStyle(Press()).accessibilityLabel("Share arrival time") }
+                    if g.canUndo { RoundButton(symbol: "arrow.uturn.backward", label: "Undo last step") { session.undo() } }
+                    if let b = s.button {
+                        // Only for when GPS and the timetable miss it, so it's quieter than a main button.
+                        Button { session.skip() } label: {
+                            VStack(spacing: 1) {
+                                Text(b).font(.headline)
+                                Text("Automatic. Tap if I missed it.").font(.caption).foregroundStyle(Look.ink.opacity(0.75))
+                            }
+                            .lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 10).foregroundStyle(Look.ink)
+                            .frame(maxWidth: .infinity, minHeight: 50).background(Look.ink.opacity(0.14), in: Look.pill)
+                        }
+                        .buttonStyle(Press())
+                    }
+                }
+                // End route sits farthest from a right thumb, so it's hard to hit by accident.
+                HStack(spacing: 10) {
+                    small("End route", red: true) { ending = true }
+                    small("New route") { session.newRoute() }
+                    if width != .regular { small(all ? "Hide steps" : "All steps") { withAnimation(.spring(duration: 0.4, bounce: 0.15)) { all.toggle() } } }
                 }
 
                 if width == .regular || all { Steps(guide: g) }
-                if width != .regular {
-                    Button(all ? "Hide steps" : "All steps") { withAnimation(.spring(duration: 0.4, bounce: 0.15)) { all.toggle() } }
-                        .font(.subheadline).frame(maxWidth: .infinity)
-                }
             }
+            .alert("End this route?", isPresented: $ending) {
+                Button("End route", role: .destructive) { session.stop() }
+                Button("Keep going", role: .cancel) {}
+            } message: { Text("Directions stop and you go back to the start.") }
         }
+    }
+
+    private func small(_ title: String, red: Bool = false, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 6)
+                .foregroundStyle(red ? Look.stop : Look.ink).frame(maxWidth: .infinity, minHeight: 44)
+                .background(red ? Look.stop.opacity(0.18) : Look.ink.opacity(0.14), in: Look.pill)
+        }
+        .buttonStyle(Press())
     }
 
     private func figure(_ name: String, @ViewBuilder _ v: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(name).font(.footnote).foregroundStyle(.white.opacity(0.75))
+            Text(name).font(.footnote).foregroundStyle(Look.ink.opacity(0.75))
             v().font(.title3.weight(.semibold))
         }
-    }
-    private func round(_ symbol: String, _ label: String, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) { roundBody(symbol) }.buttonStyle(Press()).accessibilityLabel(label)
-    }
-    private func roundBody(_ symbol: String) -> some View {
-        Image(systemName: symbol).font(.body.weight(.semibold)).foregroundStyle(.white).frame(width: 50, height: 50).background(.white.opacity(0.14), in: .circle)
     }
 }
 
@@ -65,14 +84,14 @@ private struct Steps: View {
     var guide: Guide
     var body: some View {
         ScrollViewReader { reader in
-            Rows(max: 280) {
+            Rows(max: 200) {
                     ForEach(Array(guide.trip.legs.enumerated()), id: \.offset) { i, l in
                         HStack(alignment: .top, spacing: 14) {
-                            Image(systemName: i < guide.index ? "checkmark" : l.mode.symbol).frame(width: 26).foregroundStyle(i == guide.index ? Look.accent : .white.opacity(0.75))
+                            Image(systemName: i < guide.index ? "checkmark" : l.mode.symbol).frame(width: 26).foregroundStyle(i == guide.index ? Look.accent : Look.ink.opacity(0.75))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(l.mode == .walk ? "Walk to \(Say.place(l.to.name))" : Say.board(l)).font(.subheadline.weight(.semibold))
                                 Text(l.mode == .walk ? Say.minutes(l.duration) : "\(Say.clock(l.start)) from \(Say.place(l.from.name)), \(Say.stops(l.stopCount)), off at \(Say.place(l.to.name)) \(Say.clock(l.end))")
-                                    .font(.footnote).foregroundStyle(.white.opacity(0.75))
+                                    .font(.footnote).foregroundStyle(Look.ink.opacity(0.75))
                             }
                             Spacer(minLength: 0)
                         }

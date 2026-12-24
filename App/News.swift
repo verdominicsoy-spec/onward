@@ -5,6 +5,20 @@ enum News {
     struct Entry: Identifiable { var version: String, name: String, points: [String]; var id: String { version } }
 
     static let log = [
+        Entry(version: "0.2", name: "Room to move", points: [
+            "End route has its own button, and asks first",
+            "Tapped too soon? Undo takes you back a step",
+            "See how long until you need to leave, and get an alert when it's time",
+            "Share when you'll arrive",
+            "Save places you go often, and remove ones you don't",
+            "The card and the map no longer cover each other's best bits",
+            "12-hour times everywhere",
+            "Make it yours in Settings: pick an accent, or switch to the paper and clay museum style, light or dark",
+            "Onward is now called Horizon, with a new icon",
+            "A map of each part of your trip on the lock screen",
+            "Something nicer than a black screen while it opens",
+            "Unfolded, the card sits by your right thumb",
+        ]),
         Entry(version: "0.1", name: "First ride", points: [
             "Plan trips across the UK by train, bus, tram and on foot, in whatever mix you like",
             "One voice takes you the whole way, including when to get off",

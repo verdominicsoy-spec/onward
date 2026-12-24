@@ -73,6 +73,8 @@ struct Leg: Codable, Hashable, Sendable {
     var end: Date { to.time }
     var duration: TimeInterval { end.timeIntervalSince(start) }
     var stopCount: Int { between.count + 1 }
+    /// Track never turns sharply, but streets do, so only rails get curved.
+    var drawn: Path { mode.onRails ? path.curved : path }
 }
 
 struct Trip: Codable, Hashable, Sendable, Identifiable {
@@ -100,7 +102,7 @@ extension Trip {
     }
 }
 
-enum Badge: String, Sendable { case simple = "Simple and fast", fastest = "Fastest", leastWalking = "Least walking" }
+enum Badge: String, Sendable { case simple = "Simple and fast", fastest = "Arrives first", leastWalking = "Least walking" }
 
 struct Choice: Identifiable, Hashable, Sendable {
     var trip: Trip

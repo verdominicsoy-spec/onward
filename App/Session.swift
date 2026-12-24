@@ -26,14 +26,20 @@ final class Session {
     private(set) var lastSaid = ""
     /// Bumped when the map should reframe.
     private(set) var frame = 0
+    /// Where the card sits on screen, so the map can keep the route clear of it.
+    var card = CGRect.zero
 
     @ObservationIgnored private let locator = Locator()
     @ObservationIgnored private let speaker = Speaker()
     @ObservationIgnored private let lock = LockScreen()
+    @ObservationIgnored private let maps = LegMaps()
     @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var search: Task<Void, Never>?
     @ObservationIgnored private var fixing = false
     @ObservationIgnored private var lastSaved = Date.distantPast
+    @ObservationIgnored private let banner = Banner()
+    @ObservationIgnored private var refresher: Task<Void, Never>?
+    @ObservationIgnored private var planned = Date.distantPast
 
     var screen: Screen { guide != nil ? .guiding : destination != nil ? .choices : .home }
     var choice: Choice? { choices.first { $0.id == chosen } }
@@ -41,8 +47,9 @@ final class Session {
 
     init() {
         locator.onFix = { [weak self] in self?.tick() }
-        locator.onDenied = { [weak self] in self?.problem = "Onward needs your location. Turn it on in Settings, Apps, Onward." }
+        locator.onDenied = { [weak self] in self?.problem = "Horizon needs your location. Turn it on in Settings, Apps, Horizon." }
         locator.start()
+        UNUserNotificationCenter.current().delegate = banner
         NotificationCenter.default.addObserver(forName: .nextStep, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.skip() }
         }
@@ -54,8 +61,12 @@ final class Session {
     }
 
     func active(_ on: Bool) {
-        if on { locator.start(); if guide != nil { locator.navigate(true); tick() } }
-        else if guide == nil { locator.rest() }
+        refresher?.cancel()
+        if on {
+            locator.start()
+            if let g = guide { locator.navigate(true); tick(); maps.draw(g.trip, from: g.index) } else { openReminder() }
+            refresher = Task { while !Task.isCancelled { refresh(); try? await Task.sleep(for: .seconds(15)) } }
+        } else if guide == nil { locator.rest() }
     }
 
     // MARK: Choosing where
@@ -82,6 +93,15 @@ final class Session {
         plan()
     }
 
+    var saved: [Place] { memory.saved ?? [] }
+    var recents: [Place] { memory.recents.filter { r in !saved.contains { $0.id == r.id } } }
+    func save(_ p: Place) { memory.saved = saved.filter { $0.id != p.id } + [p]; memory.save() }
+    func forget(_ p: Place) {
+        memory.saved = saved.filter { $0.id != p.id }
+        memory.recents.removeAll { $0.id == p.id }
+        memory.save()
+    }
+
     func goTo(_ p: Place?, orAsk slot: Slot) {
         guard guide == nil else { return }
         if let p { pick(p) } else { back(); filling = slot }
@@ -97,28 +117,37 @@ final class Session {
 
     private var service: Transitous {
         let who = memory.contact.trimmingCharacters(in: .whitespaces)
-        return Transitous(userAgent: "Onward/\(News.version)" + (who.isEmpty ? "" : " (\(who))"))
+        return Transitous(userAgent: "Horizon/\(News.version)" + (who.isEmpty ? "" : " (\(who))"))
     }
 
-    func plan() {
+    /// Drops trips that have left. Every two minutes at most, because Transitous is run by volunteers.
+    private func refresh() {
+        guard screen == .choices, !searching, !starting, !arriveBy, planned.timeIntervalSinceNow < -120,
+              choices.contains(where: { $0.trip.start.timeIntervalSinceNow < -30 }) else { return }
+        plan(quietly: true)
+    }
+
+    /// `quietly` keeps what's on screen, and what you picked, until something newer arrives.
+    func plan(quietly: Bool = false) {
         guard let to = destination else { return }
         search?.cancel()
-        memory.save()
-        searching = true; problem = nil; savedAt = nil
+        planned = .now
+        if !quietly { memory.save(); searching = true; problem = nil; savedAt = nil }
         search = Task {
             // The first fix can take a moment after opening.
             for _ in 0..<20 where locator.fix == nil { try? await Task.sleep(for: .milliseconds(500)) }
             guard !Task.isCancelled else { return }
-            guard let here = locator.fix?.coord else { problem = "Can't find where you are yet. Try again outside."; searching = false; return }
+            guard let here = locator.fix?.coord else { if quietly { return }; problem = "Can't find where you are yet. Try again outside."; searching = false; return }
             do {
                 async let foot = walkTrip(from: here, to: to.coord)
-                let trips = try await service.plan(from: here, to: to.coord, at: leave ?? .now, arriveBy: arriveBy, mix: memory.mix) + (await foot)
+                let trips = try await service.plan(from: here, to: to.coord, at: arriveBy ? leave ?? .now : max(leave ?? .now, .now), arriveBy: arriveBy, mix: memory.mix) + (await foot)
                 guard !Task.isCancelled else { return }
-                show(Ranking.rank(trips, leaving: arriveBy ? trips.map(\.start).max() ?? .now : leave ?? .now))
+                if quietly && trips.isEmpty { return }
+                show(quietly: quietly, Ranking.rank(trips, leaving: arriveBy ? trips.map(\.start).max() ?? .now : leave ?? .now))
                 if trips.isEmpty { problem = "No way there with that mix. Turn something else on or allow a longer walk." }
-                else { memory.lastSearch = .init(to: to, trips: trips, made: .now); memory.save() }
+                else { savedAt = nil; memory.lastSearch = .init(to: to, trips: trips, made: .now); memory.save() }
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, !quietly else { return }
                 if let old = memory.lastSearch, old.to.id == to.id, case let left = old.trips.filter({ $0.start > .now }), !left.isEmpty {
                     show(Ranking.rank(left, leaving: .now)); savedAt = old.made
                 } else {
@@ -138,13 +167,52 @@ final class Session {
         return [.onFoot(from: from, to: to, path: w.path, moves: w.moves, duration: w.duration, start: start)]
     }
 
-    private func show(_ c: [Choice]) { choices = c; chosen = c.first?.id; frame += 1 }
+    private func show(quietly: Bool = false, _ c: [Choice]) {
+        // Walks shift by a few seconds between searches, so match your pick by what it rides.
+        let mine = quietly ? choice?.trip : nil
+        choices = c
+        chosen = (c.first { $0.id == mine?.id } ?? c.first { !$0.trip.rides.isEmpty && $0.trip.rides.map(\.start) == mine?.rides.map(\.start) } ?? c.first)?.id
+        if !quietly { frame += 1 }
+    }
+
+    // MARK: Time to leave
+
+    /// The alert set for this destination, if it hasn't gone off.
+    var reminder: Date? { memory.reminder.flatMap { $0.to.id == destination?.id && $0.at > .now ? $0.at : nil } }
+
+    func toggleReminder() {
+        if reminder != nil { clearReminder(); return }
+        guard let trip = choice?.trip, let to = destination else { return }
+        let early = trip.start.addingTimeInterval(-300), at = early > .now ? early : trip.start
+        let first = trip.rides.first.map { " to catch the \(Say.service($0)) at \(Say.clock($0.start))" } ?? ""
+        problem = nil
+        Task {
+            if await lock.remind(at: at, text: "Leave by \(Say.clock(trip.start)) for \(to.name)\(first).") {
+                memory.reminder = .init(to: to, at: at); memory.save()
+            } else { problem = "Alerts are off. Turn them on in Settings, Apps, Horizon, Notifications." }
+        }
+    }
+
+    private func clearReminder() {
+        guard memory.reminder != nil else { return }
+        memory.reminder = nil; memory.save()
+        Task { _ = await lock.remind(at: nil) }
+    }
+
+    /// Opening the app after the alert takes you straight to that trip.
+    private func openReminder() {
+        guard let r = memory.reminder, r.at <= .now else { return }
+        clearReminder()
+        if destination == nil, r.at.timeIntervalSinceNow > -3600 { pick(r.to) }
+    }
 
     // MARK: Going
 
     func go() {
         guard let trip = choice?.trip, let to = destination, !starting else { return }
         starting = true
+        search?.cancel()
+        clearReminder()
         Task {
             // Fetch every walk now, while there's signal. After this the trip runs entirely on the phone.
             let ready = await Walker.improve(trip)
@@ -160,6 +228,7 @@ final class Session {
         if greet, var g = guide { let cues = g.begin(now: .now); guide = g; say(cues) }
         frame += 1
         let s = status!
+        maps.clear(); maps.draw(g.trip, from: g.index)
         Task { await lock.start(s, to: to.name) }
         clock?.cancel()
         clock = Task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(1)); tick() } }
@@ -180,12 +249,27 @@ final class Session {
         settle(g, cues: cues, moved: g.index != was)
     }
 
+    func undo() {
+        guard var g = guide else { return }
+        let was = g.index, cues = g.undo(now: .now)
+        speaker.hush()
+        settle(g, cues: cues, moved: g.index != was)
+    }
+
+    /// What Share sends. Plain text, so it works with anyone.
+    var shareText: String? {
+        guard let status, let destination else { return nil }
+        return "I'm on my way to \(destination.name). I should be there around \(Say.clock(status.arrival))."
+    }
+
     private func settle(_ g: Guide, cues: [Cue], moved: Bool) {
         guide = g
         let s = g.status(now: .now)
         if s != status { status = s }
         say(cues)
-        lock.update(s, urgent: UIApplication.shared.applicationState == .active ? nil : cues.first { $0.urgent }?.text)
+        var shown = s
+        if !g.finished { shown.map = maps.spot(g.index, s.progress) }
+        lock.update(shown, urgent: UIApplication.shared.applicationState == .active ? nil : cues.first { $0.urgent }?.text)
         lock.plan(g.backups(now: .now))
         if moved { frame += 1 }
         if g.finished { finish(s) } else { keep(force: moved) }
@@ -213,6 +297,7 @@ final class Session {
         clock?.cancel(); clock = nil
         locator.navigate(false)
         lock.end(s)
+        maps.clear()
         memory.active = nil
         guide = nil; status = nil
         back()
@@ -238,11 +323,11 @@ final class Session {
                 guard var g = guide, g.index == index else { return }
                 if let w {
                     g.replaceWalk(path: w.path, moves: w.moves, duration: w.duration, now: .now)
-                    guide = g; frame += 1
+                    guide = g; frame += 1; maps.forget(g.index); maps.draw(g.trip, from: g.index)
                     say([Cue(text: w.moves.first.map { "New route. \($0.text)." } ?? "New route. Keep going.")])
                 } else {
                     g.replaceWalk(path: Path([here, goal]), moves: [], duration: here.distance(to: goal) / 1.2, now: .now)
-                    guide = g; frame += 1
+                    guide = g; frame += 1; maps.forget(g.index); maps.draw(g.trip, from: g.index)
                     say([Cue(text: "No signal for a new route. \(Rescue.point(from: here, to: goal))")])
                 }
             case .newTrip:

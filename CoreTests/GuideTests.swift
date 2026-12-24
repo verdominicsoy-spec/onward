@@ -163,6 +163,50 @@ final class GuideTests: XCTestCase {
         XCTAssertEqual(Say.minutes(3900), "1 hour 5")
     }
 
+    func testClockIsTwelveHour() {
+        let day = ISO8601DateFormatter().date(from: "2026-12-24T00:05:00Z")!
+        XCTAssertEqual(Say.clock(day), "12:05 AM")
+        XCTAssertEqual(Say.clock(day.addingTimeInterval(12 * 3600)), "12:05 PM")
+        XCTAssertEqual(Say.clock(day.addingTimeInterval(18.5 * 3600)), "6:35 PM")
+    }
+
+    func testUndoTakesBackMistakenTaps() throws {
+        let trip = try load("manchester-sheffield")[0], now = trip.start
+        var g = Guide(trip: trip, now: now)
+        XCTAssertFalse(g.canUndo)
+        while g.leg.mode == .walk { _ = g.skip(now: now) }
+        let stop = g.index
+        _ = g.skip(now: now); XCTAssertTrue(g.boarded)
+        _ = g.skip(now: now); XCTAssertEqual(g.index, stop + 1)
+        XCTAssertFalse(g.undo(now: now).isEmpty)
+        XCTAssertEqual(g.index, stop); XCTAssertTrue(g.boarded)
+        XCTAssertEqual(g.status(now: now).stopsLeft, g.leg.stopCount)
+        _ = g.undo(now: now); XCTAssertFalse(g.boarded)
+        while g.canUndo { _ = g.undo(now: now) }
+        XCTAssertEqual(g.index, 0)
+        XCTAssertTrue(g.undo(now: now).isEmpty)
+    }
+
+    func testUndoIsGoneOnceTheTripMovesOnByItself() throws {
+        let trip = try load("manchester-sheffield")[0]
+        var g = Guide(trip: trip, now: trip.start)
+        while g.leg.mode == .walk { _ = g.skip(now: trip.start) }
+        XCTAssertTrue(g.canUndo)
+        // No GPS and past the departure, so it boards by the timetable.
+        _ = g.tick(now: g.leg.start.addingTimeInterval(60), fix: nil)
+        XCTAssertTrue(g.boarded); XCTAssertFalse(g.canUndo)
+    }
+
+    /// Trips saved by version 0.1 have no undo history. Failing to read one would wipe Home, Work and recents with it.
+    func testReadsATripSavedByTheFirstVersion() throws {
+        let trip = try load("london")[0]
+        var g = Guide(trip: trip, now: trip.start); _ = g.skip(now: trip.start)
+        var old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(g)) as! [String: Any]
+        XCTAssertNotNil(old.removeValue(forKey: "past"))
+        let back = try JSONDecoder().decode(Guide.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertEqual(back.index, 1); XCTAssertFalse(back.canUndo)
+    }
+
     func testBackupsAreInTheFuture() throws {
         let trip = try load("manchester-sheffield")[0]
         var g = Guide(trip: trip, now: trip.start)
@@ -170,5 +214,21 @@ final class GuideTests: XCTestCase {
         let t = g.leg.start; _ = g.skip(now: t)
         XCTAssertEqual(g.backups(now: t).map(\.id), ["next", "off"])
         XCTAssertTrue(g.backups(now: t).allSatisfy { $0.at > t })
+    }
+
+    func testRailsCurveThroughEveryPoint() {
+        let stops = [Coord(lat: 51.50, lon: -0.10), Coord(lat: 51.51, lon: -0.09), Coord(lat: 51.51, lon: -0.07), Coord(lat: 51.49, lon: -0.06)]
+        let line = Path(stops), curved = line.curved
+        for s in stops { XCTAssertTrue(curved.points.contains(s)) }
+        XCTAssertGreaterThan(curved.points.count, stops.count)
+        XCTAssertLessThan(curved.length, line.length * 1.1, "It shouldn't loop or swing wide")
+    }
+
+    func testPiecesJoinUpAndCoverTheLine() {
+        let line = Path([Coord(lat: 51.50, lon: -0.10), Coord(lat: 51.51, lon: -0.09), Coord(lat: 51.51, lon: -0.07), Coord(lat: 51.49, lon: -0.06)]).curved
+        let pieces = line.pieces
+        XCTAssertGreaterThan(pieces.count, 3)
+        for (a, b) in zip(pieces, pieces.dropFirst()) { XCTAssertEqual(a.last, b.first) }
+        XCTAssertEqual(pieces[0] + pieces.dropFirst().flatMap { $0.dropFirst() }, line.points)
     }
 }

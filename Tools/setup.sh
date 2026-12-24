@@ -40,5 +40,5 @@ cat > "$plist" <<P
 P
 launchctl bootout "gui/$UID/app.onward.push" 2>/dev/null || true
 launchctl bootstrap "gui/$UID" "$plist"
-echo "Done. Onward is on your home screen, and this Mac will keep it updated."
+echo "Done. Horizon is on your home screen, and this Mac will keep it updated."
 echo "If it won't open the first time, go to Settings, General, VPN & Device Management, and trust yourself."

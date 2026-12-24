@@ -47,6 +47,47 @@ struct Path: Codable, Hashable, Sendable {
         return best
     }
 
+    /// A smooth curve through every point, for lines whose points are too far apart to look round.
+    var curved: Path {
+        guard points.count > 2 else { return self }
+        var out = [points[0]]
+        for i in 1..<points.count {
+            let a = points[i - 1], b = points[i], size = a.distance(to: b)
+            guard size > 0 else { continue }
+            let before = i > 1 ? points[i - 2] : a, after = i + 1 < points.count ? points[i + 1] : b
+            // Slopes are scaled to this gap, so a short hop beside a long one doesn't loop.
+            func slope(_ p: Coord, _ q: Coord) -> (lat: Double, lon: Double) {
+                let d = p.distance(to: q)
+                return d == 0 ? (0, 0) : ((q.lat - p.lat) / d * size, (q.lon - p.lon) / d * size)
+            }
+            let start = slope(before, b), end = slope(a, after)
+            let steps = min(24, max(1, Int(size / 20)))
+            for k in 1...steps {
+                let t = Double(k) / Double(steps), t2 = t * t, t3 = t2 * t
+                let h0 = 2 * t3 - 3 * t2 + 1, h1 = t3 - 2 * t2 + t, h2 = 3 * t2 - 2 * t3, h3 = t3 - t2
+                out.append(k == steps ? b : Coord(lat: h0 * a.lat + h1 * start.lat + h2 * b.lat + h3 * end.lat, lon: h0 * a.lon + h1 * start.lon + h2 * b.lon + h3 * end.lon))
+            }
+        }
+        return Path(out)
+    }
+
+    /// Cut wherever it has bent 8 degrees. The map drops points inside a long line, which turns curves into corners, but never the ends.
+    var pieces: [[Coord]] {
+        guard points.count > 2 else { return [points] }
+        var out: [[Coord]] = [], piece = [points[0]], first: Double?
+        for i in 1..<points.count {
+            let d = points[i - 1].offset(to: points[i])
+            if d.x != 0 || d.y != 0 {
+                let way = atan2(d.x, d.y)
+                if let f = first, abs(remainder(way - f, 2 * .pi)) > 8 * .pi / 180 {
+                    out.append(piece); piece = [points[i - 1]]; first = way
+                } else if first == nil { first = way }
+            }
+            piece.append(points[i])
+        }
+        return out + [piece]
+    }
+
     func point(at along: Double) -> Coord {
         guard let first = points.first else { return Coord(lat: 0, lon: 0) }
         guard let i = marks.firstIndex(where: { $0 >= along }), i > 0 else { return along <= 0 ? first : points.last! }

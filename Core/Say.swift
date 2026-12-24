@@ -27,7 +27,7 @@ enum Say {
 
     static func clock(_ d: Date) -> String {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "en_GB"); f.timeZone = TimeZone(identifier: "Europe/London"); f.dateFormat = "HH:mm"
+        f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(identifier: "Europe/London"); f.dateFormat = "h:mm a"
         return f.string(from: d)
     }
 

@@ -11,25 +11,26 @@ struct RootView: View {
             TripMap()
         }
         .arrangementViewStyle(.overlay)
-        .background(.black)
+        .background(Look.ground)
         .onChange(of: phase) { _, now in session.active(now == .active) }
     }
 }
 
-/// Bottom of the screen when closed, down the side when open.
+/// Bottom of the screen when closed, bottom right when open, where a right thumb reaches. Closed, it runs the full width and stops short of the Duo's status column.
 private struct PanelHolder: View {
     @Environment(Session.self) private var session
     @Environment(\.horizontalSizeClass) private var width
     var body: some View {
         let open = width == .regular
         VStack(spacing: 0) {
-            if !open { Spacer(minLength: 60) }
+            Spacer(minLength: open ? 0 : 170)
             Panel()
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { session.card = $0 }
                 .frame(maxWidth: open ? 360 : 520)
-            if open { Spacer(minLength: 0) }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: open ? .topLeading : .bottom)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: open ? .bottomTrailing : .bottom)
         .padding(12)
+        .ignoresSafeArea(.container, edges: open ? [] : [.horizontal, .bottom])
         .animation(.spring(duration: 0.45, bounce: 0.18), value: session.screen)
     }
 }
@@ -49,8 +50,8 @@ private struct Panel: View {
         .padding(18)
         .frame(maxWidth: .infinity)
         .transition(.blurReplace)
-        .background { if solid { shape.fill(Color(white: 0.11)) } }
-        .glassEffect(solid ? .identity : .regular.tint(.black.opacity(0.45)), in: shape)
+        .background { if solid || Look.museum { shape.fill(Look.card) } }
+        .glassEffect(solid || Look.museum ? .identity : .regular.tint(.black.opacity(0.45)), in: shape)
         .clipShape(shape)
     }
 }

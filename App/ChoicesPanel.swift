@@ -8,23 +8,23 @@ struct ChoicesPanel: View {
         @Bindable var session = session
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                Text(session.destination?.name ?? "").font(.title2.bold()).lineLimit(2)
+                Text(session.destination?.name ?? "").font(.title2.weight(Look.heavy)).lineLimit(2)
                 Spacer()
-                Button { session.back() } label: { Image(systemName: "xmark").font(.subheadline.bold()).frame(width: 34, height: 34).background(.white.opacity(0.14), in: .circle) }
+                Button { session.back() } label: { Image(systemName: "xmark").font(.subheadline.bold()).frame(width: 34, height: 34).background(Look.ink.opacity(0.14), in: .circle) }
                     .buttonStyle(Press()).accessibilityLabel("Close")
             }
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    chip("Trains", "train.side.front.car", $session.memory.mix.trains)
-                    chip("Buses", "bus.fill", $session.memory.mix.buses)
-                    chip("Trams", "tram.fill", $session.memory.mix.trams)
-                    Menu {
-                        Picker("Walk up to", selection: $session.memory.mix.maxWalk) { ForEach([5, 10, 15, 20, 30, 45], id: \.self) { Text("\($0) min").tag($0) } }
-                    } label: { chipBody("\(session.memory.mix.maxWalk) min", "figure.walk", on: true) }
-                    Button { picking = true } label: { chipBody(session.leave.map { "\(session.arriveBy ? "Arrive" : "Leave") \(Say.clock($0))" } ?? "Now", "clock", on: session.leave != nil) }
-                }
+            HStack(spacing: 8) {
+                Button { picking = true } label: { chipBody(session.leave.map { "\(session.arriveBy ? "Arrive" : "Leave") \(Say.clock($0))" } ?? "Leave now", "clock", on: session.leave != nil) }
+                Menu {
+                    Toggle("Trains", systemImage: "train.side.front.car", isOn: $session.memory.mix.trains)
+                    Toggle("Buses", systemImage: "bus.fill", isOn: $session.memory.mix.buses)
+                    Toggle("Trams", systemImage: "tram.fill", isOn: $session.memory.mix.trams)
+                    Picker("Walk up to", systemImage: "figure.walk", selection: $session.memory.mix.maxWalk) { ForEach([5, 10, 15, 20, 30, 45], id: \.self) { Text("\($0) min").tag($0) } }
+                        .pickerStyle(.menu)
+                } label: { chipBody("Filters", "line.3.horizontal.decrease", on: session.memory.mix != Mix()) }
+                .menuActionDismissBehavior(.disabled)
+                Spacer(minLength: 0)
             }
-            .scrollIndicators(.hidden)
             .onChange(of: session.memory.mix) { session.plan() }
 
             if let made = session.savedAt { Notice(text: "No signal. These were saved at \(Say.clock(made)).") }
@@ -33,27 +33,30 @@ struct ChoicesPanel: View {
             if session.searching && session.choices.isEmpty {
                 HStack(spacing: 10) { ProgressView(); Text("Finding ways there") }.frame(maxWidth: .infinity, minHeight: 120)
             } else {
-                Rows(max: 300, spacing: 8) {
+                Rows(max: session.reminder == nil ? 260 : 232, spacing: 8) {
                     ForEach(session.choices) { c in ChoiceRow(choice: c, on: c.id == session.chosen) { session.chosen = c.id } }
                 }
                 .opacity(session.searching ? 0.5 : 1)
             }
-            if session.choice != nil { MainButton(title: "Go", busy: session.starting) { session.go() } }
+            if let c = session.choice {
+                if let at = session.reminder { Label("Alert set for \(Say.clock(at))", systemImage: "bell.fill").font(.footnote).foregroundStyle(Look.ink.opacity(0.8)) }
+                HStack(spacing: 10) {
+                    if session.reminder != nil || c.trip.start.timeIntervalSinceNow > 60 {
+                        RoundButton(symbol: session.reminder != nil ? "bell.fill" : "bell", label: session.reminder != nil ? "Remove alert" : "Alert me when it's time to leave") { session.toggleReminder() }
+                    }
+                    MainButton(title: "Go", busy: session.starting) { session.go() }
+                }
+            }
             else if session.problem != nil { MainButton(title: "Try again") { session.plan() } }
         }
         .sheet(isPresented: $picking) { WhenSheet() }
     }
 
-    private func chip(_ name: String, _ symbol: String, _ on: Binding<Bool>) -> some View {
-        Button { on.wrappedValue.toggle() } label: { chipBody(name, symbol, on: on.wrappedValue) }
-            .accessibilityAddTraits(on.wrappedValue ? .isSelected : [])
-    }
-
     private func chipBody(_ name: String, _ symbol: String, on: Bool) -> some View {
         Label(name, systemImage: symbol).font(.subheadline.weight(.medium)).lineLimit(1)
-            .foregroundStyle(on ? .white : .white.opacity(0.6))
+            .foregroundStyle(on ? Look.ink : Look.ink.opacity(0.6))
             .padding(.horizontal, 13).frame(minHeight: 38)
-            .background(.white.opacity(on ? 0.2 : 0.07), in: .capsule)
+            .background(Look.ink.opacity(on ? 0.2 : 0.07), in: Look.pill)
     }
 }
 
@@ -65,21 +68,37 @@ private struct ChoiceRow: View {
         let t = choice.trip
         Button(action: action) {
             VStack(alignment: .leading, spacing: 8) {
-                if let b = choice.badge { Text(b.rawValue).font(.footnote.weight(.semibold)).foregroundStyle(Look.accent) }
+                TimelineView(.periodic(from: .now, by: 15)) { now in
+                    let leave = leaveText(now.date)
+                    if choice.badge != nil || leave != nil {
+                        HStack {
+                            if let b = choice.badge { Text(b.rawValue).foregroundStyle(Look.accentText) }
+                            Spacer(minLength: 8)
+                            if let leave { Text(leave).foregroundStyle(Look.ink.opacity(0.8)) }
+                        }
+                        .font(.footnote.weight(.semibold))
+                    }
+                }
                 HStack(alignment: .firstTextBaseline) {
-                    Text(Say.minutes(t.duration)).font(.title3.bold())
+                    Text(Say.minutes(t.duration)).font(.title3.weight(Look.heavy))
                     Spacer()
-                    Text("\(Say.clock(t.start)) to \(Say.clock(t.end))").font(.subheadline).monospacedDigit().foregroundStyle(.white.opacity(0.8))
+                    Text("\(Say.clock(t.start)) to \(Say.clock(t.end))").font(.subheadline).monospacedDigit().foregroundStyle(Look.ink.opacity(0.8))
                 }
                 Chain(trip: t)
             }
             .padding(14)
-            .background(.white.opacity(on ? 0.16 : 0.06), in: .rect(cornerRadius: 18, style: .continuous))
-            .overlay { if on { RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Look.accent, lineWidth: 1.5) } }
+            .background(Look.ink.opacity(on ? 0.16 : 0.06), in: .rect(cornerRadius: 16, style: .continuous))
+            .overlay { if on { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Look.accent, lineWidth: 1.5) } }
         }
         .buttonStyle(Press())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// Nothing for trips hours away, where the clock time says it better.
+    private func leaveText(_ now: Date) -> String? {
+        let left = choice.trip.start.timeIntervalSince(now)
+        return left > 7200 ? nil : left > 60 ? "Leave in \(Say.minutes(left))" : "Leave now"
     }
 }
 
@@ -93,12 +112,12 @@ private struct Chain: View {
             row(legs.map(\.element), full: false)
             row(legs.map(\.element).filter { $0.mode != .walk }, full: false)
         }
-        .font(.footnote.weight(.medium)).foregroundStyle(.white.opacity(0.85))
+        .font(.footnote.weight(.medium)).foregroundStyle(Look.ink.opacity(0.85))
     }
     private func row(_ legs: [Leg], full: Bool) -> some View {
         HStack(spacing: 6) {
             ForEach(Array(legs.enumerated()), id: \.offset) { i, l in
-                if i > 0 { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.white.opacity(0.5)) }
+                if i > 0 { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Look.ink.opacity(0.5)) }
                 HStack(spacing: 4) {
                     Image(systemName: l.mode.symbol)
                     if l.mode == .walk { Text("\(max(1, Int(l.duration / 60)))") }
@@ -129,6 +148,7 @@ private struct WhenSheet: View {
                 }
             }
         }
+        .environment(\.locale, Say.locale)
         .presentationDetents([.medium])
         .onAppear { if let l = session.leave { date = l; kind = session.arriveBy ? 2 : 1 } }
     }
