@@ -231,4 +231,25 @@ final class GuideTests: XCTestCase {
         for (a, b) in zip(pieces, pieces.dropFirst()) { XCTAssertEqual(a.last, b.first) }
         XCTAssertEqual(pieces[0] + pieces.dropFirst().flatMap { $0.dropFirst() }, line.points)
     }
+
+    func testPlatforms() throws {
+        typealias A = Platforms.Arrival
+        XCTAssertEqual(Platforms.station("gb-dft-bods-london_9400ZZLULNB1"), "940GZZLULNB")
+        XCTAssertEqual(Platforms.station("gb-dft-bods-london_9400ZZLUHR41"), "940GZZLUHR4", "Terminal 4 keeps its own number")
+        XCTAssertNil(Platforms.station("gb-national-rail_9100LNDNBDE4"))
+        XCTAssertEqual(Platforms.read("Westbound Platform 26"), .init(platform: "26", heading: "westbound"))
+        XCTAssertEqual(Platforms.read("B"), .init(platform: "B", heading: nil))
+        let bridge = [A(platformName: "Southbound - Platform 2", direction: "inbound"), A(platformName: "Northbound - Platform 1", direction: "outbound")]
+        XCTAssertEqual(Platforms.pick(bridge, "outbound"), .init(platform: "1", heading: "northbound"))
+        XCTAssertNil(Platforms.pick(bridge, "sideways"))
+        let euston = [A(platformName: "Southbound - Platform 2", direction: "inbound"), A(platformName: "Southbound - Platform 6", direction: "inbound")]
+        XCTAssertEqual(Platforms.pick(euston, "inbound"), .init(platform: nil, heading: "southbound"), "Two platforms, so don't guess")
+
+        var tube = try load("london").flatMap(\.legs).first { $0.mode == .tube }!
+        XCTAssertNotNil(Platforms.station(tube.from.code))
+        tube.from.platform = "1"; tube.from.heading = "northbound"
+        XCTAssertTrue(Say.board(tube).hasSuffix("from platform 1, northbound"))
+        tube.from.platform = nil
+        XCTAssertTrue(Say.board(tube).hasSuffix("from the northbound platform"))
+    }
 }

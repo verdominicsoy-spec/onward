@@ -46,6 +46,10 @@ struct Stop: Codable, Hashable, Sendable {
     var coord: Coord
     var time: Date
     var platform: String?
+    // Optional, so trips saved by older versions still open.
+    var code: String?
+    /// "northbound", on the Tube.
+    var heading: String?
 }
 
 /// One thing to do on a walk, such as a turn.
@@ -73,6 +77,13 @@ struct Leg: Codable, Hashable, Sendable {
     var end: Date { to.time }
     var duration: TimeInterval { end.timeIntervalSince(start) }
     var stopCount: Int { between.count + 1 }
+    /// "platform 1, northbound", "southbound platform" or "stand B".
+    var platform: String? {
+        if let p = from.platform { return (mode == .bus ? "stand " : "platform ") + p + (from.heading.map { ", \($0)" } ?? "") }
+        return from.heading.map { "\($0) platform" }
+    }
+    /// National Rail's come from the timetable, and big stations often change them.
+    var platformMayChange: Bool { mode == .train && Platforms.station(from.code) == nil }
     /// Track never turns sharply, but streets do, so only rails get curved.
     var drawn: Path { mode.onRails ? path.curved : path }
 }

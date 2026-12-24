@@ -45,7 +45,7 @@ enum Say {
     static func board(_ leg: Leg) -> String {
         var s = "Take the \(service(leg))"
         if !leg.headsign.isEmpty { s += " towards \(place(leg.headsign))" }
-        if let p = leg.from.platform { s += leg.mode == .bus ? ", from stand \(p)" : ", platform \(p)" }
+        if let p = leg.platform { s += ", from \(leg.from.platform == nil ? "the " : "")\(p)" }
         return s
     }
 }

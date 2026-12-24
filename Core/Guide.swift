@@ -187,7 +187,7 @@ struct Guide: Codable, Sendable {
             return ([getOn(now)], nil)
         }
         if left < 125, left > 30, now.timeIntervalSince(legStarted) > 60, once("soon") {
-            let where_ = leg.from.platform.map { leg.mode == .bus ? ", stand \($0)" : ", platform \($0)" } ?? ""
+            let where_ = leg.platform.map { ", \($0)" } ?? ""
             return ([Cue(text: "Your \(leg.mode.noun) is due in \(Say.minutes(left))\(where_).")], nil)
         }
         return ([], nil)
@@ -308,7 +308,7 @@ struct Guide: Codable, Sendable {
     }
 
     private func sign(_ leg: Leg) -> String {
-        if let p = leg.from.platform { return "platform \(p)" }
+        if let p = leg.platform { return leg.from.platform == nil ? "the \(p)" : p }
         return leg.mode == .tube ? "the \(Say.service(leg))" : "the trains"
     }
 
@@ -334,10 +334,11 @@ struct Guide: Codable, Sendable {
                           until: now.addingTimeInterval(pace), arrival: arrive, progress: leg.path.length > 0 ? along / leg.path.length : 0, guessing: false)
         }
         if !boarded {
-            let plat = leg.from.platform.map { leg.mode == .bus ? "Stand \($0)" : "Platform \($0)" }
+            let plat = leg.platform?.capitalizedFirst
+            let short = leg.from.platform.map { leg.mode == .bus ? "Stand \($0)" : "Platform \($0)" }
             return Status(phase: .waiting, title: Say.service(leg).capitalizedFirst + (leg.headsign.isEmpty ? "" : " to \(Say.place(leg.headsign))"),
                           detail: [plat, Say.place(leg.from.name)].compactMap { $0 }.joined(separator: ", "),
-                          symbol: leg.mode.symbol, short: plat ?? leg.line, stopsLeft: leg.stopCount, until: leg.start, arrival: arrive, progress: 0, guessing: false)
+                          symbol: leg.mode.symbol, short: short ?? leg.line, stopsLeft: leg.stopCount, until: leg.start, arrival: arrive, progress: 0, guessing: false)
         }
         return Status(phase: .riding, title: stopsLeft == 1 ? "Next stop, \(Say.place(leg.to.name))" : "Get off at \(Say.place(leg.to.name))",
                       detail: stopsLeft == 1 ? "This one's yours" : "\(Say.stops(stopsLeft)) to go",

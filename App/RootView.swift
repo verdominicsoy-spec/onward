@@ -12,6 +12,7 @@ struct RootView: View {
         }
         .arrangementViewStyle(.overlay)
         .background(Look.ground)
+        .sheet(isPresented: Bindable(session).noting) { NotesSheet() }
         .onChange(of: phase) { _, now in session.active(now == .active) }
     }
 }
@@ -23,7 +24,7 @@ private struct PanelHolder: View {
     var body: some View {
         let open = width == .regular
         VStack(spacing: 0) {
-            Spacer(minLength: open ? 0 : 170)
+            Spacer(minLength: open ? 0 : 194)
             Panel()
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { session.card = $0 }
                 .frame(maxWidth: open ? 360 : 520)

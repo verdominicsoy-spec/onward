@@ -5,6 +5,12 @@ enum News {
     struct Entry: Identifiable { var version: String, name: String, points: [String]; var id: String { version } }
 
     static let log = [
+        Entry(version: "0.2.2", name: "Right platform", points: [
+            "See your platform when you pick a route, on the way there and in the steps",
+            "Tube and DLR platforms too, live from TfL",
+            "Spotted something to change? Tap the pencil on any card, or tell Siri \"Add a note in Horizon\"",
+            "Smoother changes between steps, and a small tap you can feel",
+        ]),
         Entry(version: "0.2.1", name: "Clear view", points: [
             "The museum style has its own map now, printed in one ink, light or dark",
             "The lock screen matches the museum style too",

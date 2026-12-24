@@ -49,8 +49,10 @@ struct CutPaper: Shape {
 }
 
 /// Progress as a walk over the horizon.
-struct Horizon: View {
+struct Horizon: View, Animatable {
     var value: Double
+    /// Lets the dot follow the curve between two values instead of cutting across it.
+    nonisolated var animatableData: Double { get { value } set { value = newValue } }
     private struct Arc: Shape { func path(in r: CGRect) -> SwiftUI.Path { SwiftUI.Path { $0.move(to: .init(x: r.minX, y: r.maxY)); $0.addQuadCurve(to: .init(x: r.maxX, y: r.maxY), control: .init(x: r.midX, y: r.minY - r.height)) } } }
     var body: some View {
         let t = min(1, max(0, value))

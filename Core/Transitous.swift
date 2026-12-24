@@ -78,7 +78,7 @@ struct Transitous: Sendable {
                 along += s.distance
             }
             func stop(_ p: Reply.Spot, _ t: Date, _ name: String? = nil) -> Stop {
-                Stop(name: name ?? p.name, coord: Coord(lat: p.lat, lon: p.lon), time: t, platform: p.track)
+                Stop(name: name ?? p.name, coord: Coord(lat: p.lat, lon: p.lon), time: t, platform: p.track, code: p.stopId)
             }
             return Leg(
                 mode: mode,
@@ -109,7 +109,7 @@ struct Transitous: Sendable {
             var intermediateStops: [Spot]?, legGeometry: Line, steps: [Step]?
             var interlineWithPreviousLeg: Bool?, cancelled: Bool?
         }
-        struct Spot: Decodable { var name: String, lat: Double, lon: Double, track: String?, arrival: Date?, departure: Date? }
+        struct Spot: Decodable { var name: String, lat: Double, lon: Double, track: String?, stopId: String?, arrival: Date?, departure: Date? }
         struct Line: Decodable { var points: String, precision: Double? }
         struct Step: Decodable { var relativeDirection: String, distance: Double, streetName: String? }
     }

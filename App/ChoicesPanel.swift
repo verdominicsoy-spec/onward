@@ -7,9 +7,10 @@ struct ChoicesPanel: View {
     var body: some View {
         @Bindable var session = session
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(session.destination?.name ?? "").font(.title2.weight(Look.heavy)).lineLimit(2)
                 Spacer()
+                NoteButton()
                 Button { session.back() } label: { Image(systemName: "xmark").font(.subheadline.bold()).frame(width: 34, height: 34).background(Look.ink.opacity(0.14), in: .circle) }
                     .buttonStyle(Press()).accessibilityLabel("Close")
             }
@@ -31,7 +32,7 @@ struct ChoicesPanel: View {
             if let p = session.problem { Notice(text: p) }
 
             if session.searching && session.choices.isEmpty {
-                HStack(spacing: 10) { ProgressView(); Text("Finding ways there") }.frame(maxWidth: .infinity, minHeight: 120)
+                Finding().frame(maxWidth: .infinity, minHeight: 120).transition(.blurReplace)
             } else {
                 Rows(max: session.reminder == nil ? 260 : 232, spacing: 8) {
                     ForEach(session.choices) { c in ChoiceRow(choice: c, on: c.id == session.chosen) { session.chosen = c.id } }
@@ -49,6 +50,12 @@ struct ChoicesPanel: View {
             }
             else if session.problem != nil { MainButton(title: "Try again") { session.plan() } }
         }
+        .animation(.smooth(duration: 0.35), value: session.choices)
+        .animation(.smooth(duration: 0.35), value: session.chosen)
+        .animation(.smooth(duration: 0.35), value: session.searching)
+        .animation(.smooth(duration: 0.35), value: session.reminder)
+        .sensoryFeedback(.selection, trigger: session.chosen) { old, _ in old != nil }
+        .sensoryFeedback(.success, trigger: session.reminder) { _, now in now != nil }
         .sheet(isPresented: $picking) { WhenSheet() }
     }
 
@@ -57,6 +64,20 @@ struct ChoicesPanel: View {
             .foregroundStyle(on ? Look.ink : Look.ink.opacity(0.6))
             .padding(.horizontal, 13).frame(minHeight: 38)
             .background(Look.ink.opacity(on ? 0.2 : 0.07), in: Look.pill)
+    }
+}
+
+/// The museum's dot walks its horizon while you wait.
+private struct Finding: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var along = 0.0
+    var body: some View {
+        VStack(spacing: 14) {
+            if Look.museum && !still {
+                Horizon(value: along).frame(width: 120).onAppear { withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { along = 1 } }
+            } else { ProgressView() }
+            Text("Finding ways there")
+        }
     }
 }
 
@@ -85,6 +106,11 @@ private struct ChoiceRow: View {
                     Text("\(Say.clock(t.start)) to \(Say.clock(t.end))").font(.subheadline).monospacedDigit().foregroundStyle(Look.ink.opacity(0.8))
                 }
                 Chain(trip: t)
+                // The first train is the one you have to find. Later ones are in the steps.
+                if let l = t.rides.first, l.mode.onRails, let p = l.platform {
+                    Label("\(Say.place(l.from.name)), \(p)", systemImage: "signpost.right.fill").font(.footnote).foregroundStyle(Look.ink.opacity(0.8)).lineLimit(1)
+                        .transition(.blurReplace)
+                }
             }
             .padding(14)
             .background(Look.ink.opacity(on ? 0.16 : 0.06), in: .rect(cornerRadius: 16, style: .continuous))

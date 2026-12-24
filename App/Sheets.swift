@@ -70,6 +70,8 @@ struct SettingsSheet: View {
                 }
                 Section("Data") {
                     Link("Transit data sources", destination: URL(string: "https://transitous.org/sources/")!)
+                    // TfL asks for these words.
+                    Link("Powered by TfL Open Data", destination: URL(string: "https://tfl.gov.uk/info-for/open-data-users/")!)
                     Link("© OpenStreetMap contributors", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
                 }
             }

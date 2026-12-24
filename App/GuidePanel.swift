@@ -13,20 +13,27 @@ struct GuidePanel: View {
                     Image(systemName: s.symbol).font(.system(size: 30, weight: .semibold)).foregroundStyle(Look.accent).frame(width: 42)
                         .contentTransition(.symbolEffect(.replace))
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(s.title).font(.title2.weight(Look.heavy)).lineLimit(3).minimumScaleFactor(0.8)
+                        Text(s.title).font(.title2.weight(Look.heavy)).lineLimit(3).minimumScaleFactor(0.8).id(s.title).transition(.blurReplace)
                         Text(s.detail).font(.body).foregroundStyle(Look.ink.opacity(0.8))
                     }
                     Spacer(minLength: 0)
                 }
                 .contentShape(.rect).onTapGesture { session.repeatLast() }
                 .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityHint("Says the last direction again")
+                .padding(.trailing, 40).overlay(alignment: .topTrailing) { NoteButton() }
 
-                if Look.museum { Horizon(value: s.progress) } else { StepBar(value: s.progress, color: Look.accent) }
+                Group { if Look.museum { Horizon(value: s.progress) } else { StepBar(value: s.progress, color: Look.accent) } }
+                    // As long as the wait for the next update, so it glides.
+                    .animation(.linear(duration: 1), value: s.progress)
 
                 HStack {
                     figure(s.phase == .waiting ? "Leaves in" : s.phase == .riding ? "Get off in" : "Walk left") { Countdown(until: s.until) }
-                    Spacer()
-                    figure("Arrive") { Text(Say.clock(s.arrival)).monospacedDigit() }
+                    Spacer(minLength: 8)
+                    if s.phase != .riding, let l = g.leg.mode == .walk ? g.next : g.leg, let p = l.from.platform ?? l.from.heading?.capitalizedFirst {
+                        figure(l.mode == .bus ? "Stand" : l.platformMayChange ? "Planned platform" : "Platform") { Text(p).contentTransition(.numericText()) }
+                        Spacer(minLength: 8)
+                    }
+                    figure("Arrive") { Text(Say.clock(s.arrival)).monospacedDigit().contentTransition(.numericText()) }
                 }
                 if let n = session.note { Label(n, systemImage: "info.circle").font(.subheadline).foregroundStyle(Look.accentText) }
                 if s.guessing { Notice(text: "No GPS, going by the timetable") }
@@ -40,7 +47,7 @@ struct GuidePanel: View {
                         Button { session.skip() } label: {
                             VStack(spacing: 1) {
                                 Text(b).font(.headline)
-                                Text("Automatic. Tap if I missed it.").font(.caption).foregroundStyle(Look.ink.opacity(0.75))
+                                ViewThatFits(in: .horizontal) { Text("Automatic. Tap if I missed it."); Text("Tap if I missed it.") }.font(.caption).foregroundStyle(Look.ink.opacity(0.75))
                             }
                             .lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 10).foregroundStyle(Look.ink)
                             .frame(maxWidth: .infinity, minHeight: 50).background(Look.ink.opacity(0.14), in: Look.pill)
@@ -57,6 +64,11 @@ struct GuidePanel: View {
 
                 if width == .regular || all { Steps(guide: g) }
             }
+            .animation(.smooth(duration: 0.35), value: s.title)
+            .animation(.smooth(duration: 0.35), value: s.arrival)
+            .animation(.smooth(duration: 0.35), value: session.note)
+            .animation(.smooth(duration: 0.35), value: session.fixing)
+            .sensoryFeedback(.impact, trigger: g.index)
             .alert("End this route?", isPresented: $ending) {
                 Button("End route", role: .destructive) { session.stop() }
                 Button("Keep going", role: .cancel) {}
@@ -75,7 +87,7 @@ struct GuidePanel: View {
 
     private func figure(_ name: String, @ViewBuilder _ v: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(name).font(.footnote).foregroundStyle(Look.ink.opacity(0.75))
+            Text(name).font(.footnote).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(Look.ink.opacity(0.75))
             v().font(.title3.weight(.semibold))
         }
     }

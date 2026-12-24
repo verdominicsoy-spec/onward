@@ -17,6 +17,8 @@ final class Session {
     var chosen: Choice.ID?
     var leave: Date?
     var arriveBy = false
+    /// The notes sheet is open. Kept here so moving on a step can't close it.
+    var noting = false
     private(set) var searching = false
     private(set) var starting = false
     private(set) var problem: String?
@@ -52,6 +54,10 @@ final class Session {
     init() {
         locator.onFix = { [weak self] in self?.tick() }
         locator.onDenied = { [weak self] in self?.problem = "Horizon needs your location. Turn it on in Settings, Apps, Horizon." }
+        Notes.shared.doing = { [weak self] in
+            let what = self?.status?.title ?? (self?.screen == .choices ? "choosing a route" : "start screen")
+            return "\(what), \(Look.museum ? "Museum" : "Classic"), \(News.version)"
+        }
         locator.start()
         UNUserNotificationCenter.current().delegate = banner
         NotificationCenter.default.addObserver(forName: .nextStep, object: nil, queue: .main) { [weak self] _ in
@@ -160,7 +166,19 @@ final class Session {
                 }
             }
             searching = false
+            await addPlatforms()
         }
+    }
+
+    /// The routes are already on screen, so these just appear as they're found.
+    private func addPlatforms() async {
+        for c in choices {
+            let t = await Platforms.shared.fill(c.trip)
+            guard !Task.isCancelled else { return }
+            if t != c.trip, let i = choices.firstIndex(where: { $0.id == t.id }) { choices[i].trip = t }
+        }
+        // Kept for when there's no signal, too.
+        if savedAt == nil, let to = destination, memory.lastSearch?.to.id == to.id, !choices.isEmpty { memory.lastSearch?.trips = choices.map(\.trip); memory.save() }
     }
 
     /// Walking all the way, when that's sane. It ignores the walk limit if walking is all you allowed.
@@ -219,7 +237,7 @@ final class Session {
         clearReminder()
         Task {
             // Fetch every walk now, while there's signal. After this the trip runs entirely on the phone.
-            let ready = await Walker.improve(trip)
+            let ready = await Platforms.shared.fill(Walker.improve(trip))
             starting = false
             run(Guide(trip: ready, now: .now), to: to, greet: true)
         }
@@ -355,7 +373,7 @@ final class Session {
             case .newTrip:
                 if let trips = try? await service.plan(from: here, to: to.coord, mix: memory.mix) + walkTrip(from: here, to: to.coord), let best = Ranking.rank(trips, leaving: .now).first {
                     memory.lastSearch = .init(to: to, trips: trips, made: .now)
-                    let ready = await Walker.improve(best.trip)
+                    let ready = await Platforms.shared.fill(Walker.improve(best.trip))
                     guard guide != nil else { return }
                     tell(Cue(text: "New route. You'll get there at \(Say.clock(ready.end))."))
                     run(Guide(trip: ready, now: .now), to: to, greet: true)

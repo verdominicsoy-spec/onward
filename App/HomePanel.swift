@@ -27,12 +27,13 @@ struct HomePanel: View {
                 .font(.body).padding(.horizontal, 14).frame(minHeight: 48)
                 .background(Look.ink.opacity(0.12), in: .capsule)
                 if session.query.isEmpty && session.filling == nil {
+                    NoteButton(size: 48)
                     Button { settings = true } label: { Image(systemName: "gearshape.fill").frame(width: 48, height: 48).background(Look.ink.opacity(0.12), in: .circle) }
                         .foregroundStyle(Look.ink.opacity(0.8)).buttonStyle(Press()).accessibilityLabel("Settings")
                 }
             }
 
-            if let n = session.note { Label(n, systemImage: "checkmark.circle").font(.subheadline).foregroundStyle(Look.accentText) }
+            if let n = session.note { Label(n, systemImage: "checkmark.circle").font(.subheadline).foregroundStyle(Look.accentText).transition(.blurReplace) }
             if let p = session.problem { Notice(text: p) }
 
             if !session.query.isEmpty {
@@ -54,6 +55,9 @@ struct HomePanel: View {
                 }
             }
         }
+        .animation(.smooth(duration: 0.35), value: session.note)
+        .animation(.smooth(duration: 0.35), value: session.query.isEmpty)
+        .animation(.smooth(duration: 0.35), value: session.filling)
         .onChange(of: session.filling) { _, now in typing = now != nil }
         .sheet(isPresented: $settings) { SettingsSheet() }
     }
@@ -114,7 +118,7 @@ struct RoundButton: View {
     var action: () -> Void
     var body: some View { Button(action: action) { Self.face(symbol) }.buttonStyle(Press()).accessibilityLabel(label) }
     static func face(_ symbol: String) -> some View {
-        Image(systemName: symbol).font(.body.weight(.semibold)).foregroundStyle(Look.ink).frame(width: 50, height: 50).background(Look.ink.opacity(0.14), in: .circle)
+        Image(systemName: symbol).contentTransition(.symbolEffect(.replace)).font(.body.weight(.semibold)).foregroundStyle(Look.ink).frame(width: 50, height: 50).background(Look.ink.opacity(0.14), in: .circle)
     }
 }
 
