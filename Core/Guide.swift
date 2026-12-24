@@ -65,6 +65,8 @@ struct Guide: Codable, Sendable {
     private var strayed = 0
     private var overshot = 0
     private var stopMarks: [Double] = []
+    /// The last spot GPS vouched for, while the timetable is guessing past it. Optional so trips saved by older versions still open.
+    private var sure: Double?
 
     /// Where you were before each tap on the button. Optional so trips saved by older versions still open.
     private struct Step: Codable { var index: Int, boarded: Bool, delay: TimeInterval, along: Double, said: Set<String> }
@@ -109,7 +111,7 @@ struct Guide: Codable, Sendable {
     mutating func undo(now: Date) -> [Cue] {
         guard canUndo, let p = past?.popLast() else { return [] }
         index = p.index; boarded = p.boarded; delay = p.delay; along = p.along; said = p.said
-        strayed = 0; overshot = 0; legStarted = now
+        strayed = 0; overshot = 0; sure = nil; legStarted = now
         // Without GPS the timetable would move you straight on again. This gives it a moment.
         lastGood = now
         measureStops()
@@ -227,7 +229,9 @@ struct Guide: Codable, Sendable {
                 return ([Cue(text: "The \(Say.service(leg)) should have gone by now. It's either late or you missed it. If you missed it, tap New route.")], nil)
             }
         } else if blind(now), left < -20 {
-            return ([getOn(now)], nil)
+            let cue = getOn(now)
+            said.insert("guessed"); sure = 0
+            return ([cue], nil)
         }
         if left < 125, left > 30, now.timeIntervalSince(legStarted) > 60, once("soon") {
             let where_ = leg.platform.map { ", \($0)" } ?? ""
@@ -253,6 +257,22 @@ struct Guide: Codable, Sendable {
     private mutating func ride(_ now: Date, _ fix: Fix?) -> ([Cue], Need?) {
         var cues: [Cue] = []
         if let fix {
+            // Boarding was only a guess, and here you are still at the stop.
+            if said.contains("guessed"), leg.from.coord.distance(to: fix.coord) < 100, fix.speed < 2.6 {
+                boarded = false; along = 0; delay = 0; sure = nil
+                // Just the once, or a train waiting at the platform would go back and forth.
+                said = ["soon", "late"]
+                return ([Cue(text: "GPS is back, and you're still at \(Say.place(leg.from.name)). Look out for the \(Say.service(leg)).")], nil)
+            }
+            // The timetable may have run ahead of a late bus, so go back to where GPS last had you.
+            if let s = sure {
+                let real = leg.path.locate(fix.coord, from: max(0, s - 200))
+                if real.away < 250 {
+                    if real.along < along - 200 { said.remove("next"); said.remove("two") }
+                    along = real.along; sure = nil
+                }
+            }
+            said.remove("guessed")
             let spot = leg.path.locate(fix.coord, from: max(0, along - 200), to: along + 6000)
             if spot.away < 250 {
                 along = max(along, spot.along)
@@ -267,6 +287,7 @@ struct Guide: Codable, Sendable {
                 cues.append(Cue(text: "I've lost GPS, so I'm going by the timetable for now."))
             }
             if blind(now) {
+                sure = sure ?? along
                 along = max(along, position(at: now.addingTimeInterval(-delay)))
                 if now >= arrival { return (advance(now, prefix: "This should be \(Say.place(leg.to.name)). Check the sign, then get off. "), nil) }
             }
@@ -317,7 +338,7 @@ struct Guide: Codable, Sendable {
             return [Cue(text: prefix + "You've arrived.", urgent: true)]
         }
         index += 1
-        along = 0; delay = 0; strayed = 0; overshot = 0
+        along = 0; delay = 0; strayed = 0; overshot = 0; sure = nil
         said = []; boarded = false; legStarted = now
         measureStops()
         return [enter(now: now, prefix: prefix)]
@@ -362,7 +383,9 @@ struct Guide: Codable, Sendable {
         let last = trip.legs.last!
         let slip = leg.mode == .walk ? (next == nil ? now.addingTimeInterval(walkLeft(now)).timeIntervalSince(leg.end) : max(0, -(spare(now) ?? 0))) : boarded ? delay : max(0, now.timeIntervalSince(leg.start))
         // A late bus only makes you late if it eats the slack before the next one, which can't be known, so show the honest worst case.
-        let arrive = last.end.addingTimeInterval(leg.mode == .walk && next == nil ? slip : max(0, slip))
+        // An early one only gets you there early if there's nothing left to wait for.
+        let free = trip.legs[(index + 1)...].allSatisfy { $0.mode == .walk }
+        let arrive = last.end.addingTimeInterval(free ? slip : max(0, slip))
         let guess = blind(now) && leg.mode != .walk && boarded
         if finished {
             return Status(phase: .done, title: "You've arrived", detail: "", symbol: "checkmark", short: "Here", stopsLeft: nil, until: now, arrival: now, progress: 1, guessing: false)

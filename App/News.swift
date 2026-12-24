@@ -5,6 +5,13 @@ enum News {
     struct Entry: Identifiable { var version: String, name: String, points: [String]; var id: String { version } }
 
     static let log = [
+        Entry(version: "0.2.6", name: "Late buses", points: [
+            "If GPS drops while your bus is late, it notices you're still at the stop once GPS is back",
+            "After a gap in GPS, the stop count goes back to where you really are",
+            "Catch an earlier bus and your arrival time moves up too",
+            "With weak signal, it tells you sooner instead of searching on",
+            "More room on the start screen with large text",
+        ]),
         Entry(version: "0.2.5", name: "Made to fit", points: [
             "Cards follow the curve of your screen, and tuck into the corner by your thumb when unfolded",
             "Searching from a station platform finds the buses outside too, not just trains",

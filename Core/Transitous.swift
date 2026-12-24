@@ -53,8 +53,10 @@ struct Transitous: Sendable {
         var r = URLRequest(url: url, timeoutInterval: 25)
         r.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         // It drops the odd search, so ask once more before blaming your signal.
+        let asked = Date()
         var got = try? await URLSession.shared.data(for: r)
-        if got == nil { try await Task.sleep(nanoseconds: 1_500_000_000); got = try? await URLSession.shared.data(for: r) }
+        // After a long wait it really is your signal.
+        if got == nil, Date().timeIntervalSince(asked) < 8 { try await Task.sleep(nanoseconds: 1_500_000_000); got = try? await URLSession.shared.data(for: r) }
         guard let (data, res) = got else { throw TransitError.offline }
         guard (res as? HTTPURLResponse)?.statusCode == 200 else { throw TransitError.busy }
         return data

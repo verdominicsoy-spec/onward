@@ -64,7 +64,7 @@ struct GuidePanel: View {
                                     Text(b).font(.headline)
                                     ViewThatFits(in: .horizontal) { Text("Automatic. Tap if I missed it."); Text("Tap if I missed it.") }.font(.caption).foregroundStyle(Look.ink.opacity(0.75))
                                 }
-                                .lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 10).foregroundStyle(Look.ink)
+                                .lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 10).padding(.vertical, 7).foregroundStyle(Look.ink)
                                 .frame(maxWidth: .infinity, minHeight: 50).background(Look.ink.opacity(0.14), in: Look.pill)
                             }
                             .buttonStyle(Press())

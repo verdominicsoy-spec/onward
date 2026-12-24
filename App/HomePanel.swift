@@ -85,7 +85,7 @@ struct HomePanel: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 14).frame(minHeight: 54).background(Look.ink.opacity(0.1), in: .rect(cornerRadius: 16, style: .continuous))
+            .padding(.horizontal, 14).padding(.vertical, 7).frame(minHeight: 54).background(Look.ink.opacity(0.1), in: .rect(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(Press())
         .contextMenu { if place != nil { Button("Change \(name)", systemImage: "pencil") { session.filling = slot } } }
@@ -158,19 +158,20 @@ private struct Cap: Layout {
 private struct Row: View {
     var symbol: String, title: String, detail: String
     var action: () -> Void
+    @ScaledMetric private var icon = 22.0
     var body: some View {
         Button(action: action) {
             HStack(spacing: 14) {
-                Image(systemName: symbol).foregroundStyle(Look.ink.opacity(0.7)).frame(width: 22)
+                Image(systemName: symbol).foregroundStyle(Look.ink.opacity(0.7)).frame(width: icon)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.body).lineLimit(1)
                     if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(Look.ink.opacity(0.7)).lineLimit(1) }
                 }
                 Spacer(minLength: 0)
             }
-            .frame(minHeight: 50)
+            .padding(.vertical, 4).frame(minHeight: 50)
         }
         .buttonStyle(Press())
-        .overlay(alignment: .bottom) { Rectangle().fill(Look.ink.opacity(0.12)).frame(height: 0.5).padding(.leading, 36) }
+        .overlay(alignment: .bottom) { Rectangle().fill(Look.ink.opacity(0.12)).frame(height: 0.5).padding(.leading, icon + 14) }
     }
 }

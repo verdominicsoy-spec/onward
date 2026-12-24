@@ -285,6 +285,38 @@ final class GuideTests: XCTestCase {
         XCTAssertEqual(Ranking.rank([walk(0, 5000), walk(600, 1500), walk(1200, 2100)], leaving: t).map(\.trip.start), [t + 600, t + 1200])
     }
 
+    func testLateBusWithNoGPSPutsYouBackAtTheStop() throws {
+        let trip = try XCTUnwrap(load("coventry").first { $0.rides.contains { $0.mode == .bus } })
+        let i = try XCTUnwrap(trip.legs.firstIndex { $0.mode == .bus }), bus = trip.legs[i]
+        var now = bus.start.addingTimeInterval(-60), g = Guide(trip: trip, now: now)
+        for _ in 0..<i * 2 where g.index < i { _ = g.skip(now: now) }
+        XCTAssertFalse(g.boarded)
+        // No GPS as it's due, so it guesses you got on.
+        for _ in 0..<240 { now += 1; _ = g.tick(now: now, fix: nil) }
+        XCTAssertTrue(g.boarded)
+        // GPS comes back at the stop.
+        func at(_ d: Double, _ speed: Double) -> Fix { Fix(coord: bus.path.point(at: d), accuracy: 10, speed: speed, time: now) }
+        now += 1; let back = g.tick(now: now, fix: at(0, 0)).cues
+        XCTAssertFalse(g.boarded); XCTAssertEqual(g.along, 0); XCTAssertTrue(back.first?.text.contains("still at") == true)
+        // The bus turns up, then GPS drops until the timetable has you well past where you are.
+        for d in stride(from: 0.0, through: 400, by: 8) { now += 1; _ = g.tick(now: now, fix: at(d, 8)) }
+        XCTAssertTrue(g.boarded)
+        for _ in 0..<150 { now += 1; _ = g.tick(now: now, fix: nil) }
+        XCTAssertGreaterThan(g.along, 700)
+        now += 1; _ = g.tick(now: now, fix: at(500, 8))
+        XCTAssertEqual(g.along, 500, accuracy: 60)
+    }
+
+    func testAnEarlierBusMovesYourArrival() throws {
+        let trip = try XCTUnwrap(load("coventry").first { $0.legs.count > 1 && $0.rides.last?.mode == .bus && $0.legs.last?.mode == .walk })
+        let i = trip.legs.count - 2, bus = trip.legs[i]
+        var now = bus.start.addingTimeInterval(-900), g = Guide(trip: trip, now: now)
+        for _ in 0..<i * 2 where g.index < i { _ = g.skip(now: now) }
+        for d in stride(from: 0.0, through: 400, by: 8) { now += 1; _ = g.tick(now: now, fix: Fix(coord: bus.path.point(at: d), accuracy: 10, speed: 8, time: now)) }
+        XCTAssertTrue(g.boarded)
+        XCTAssertLessThan(g.status(now: now).arrival, trip.end.addingTimeInterval(-600))
+    }
+
     func testLiveTimes() throws {
         let t = Date(timeIntervalSince1970: 1_790_000_000)
         func due(_ id: String, _ s: Double, _ line: String = "northern") -> Platforms.Due { .init(lineId: line, vehicleId: id, expectedArrival: t + s) }
