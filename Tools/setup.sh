@@ -17,7 +17,7 @@ xcrun devicectl list devices --json-output "$state/devices.json" >/dev/null
 phone=$(python3 - "$state/devices.json" <<'P'
 import json, sys
 for d in json.load(open(sys.argv[1]))["result"]["devices"]:
-    if d.get("hardwareProperties", {}).get("deviceType") == "iPhone": print(d["identifier"]); break
+    if d.get("hardwareProperties", {}).get("deviceType") == "iPhone": print(d["hardwareProperties"]["udid"]); break
 P
 )
 rm -f "$state/devices.json"

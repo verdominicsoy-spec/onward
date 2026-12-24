@@ -16,8 +16,9 @@ if [[ "${1:-}" != now && "$have" == "$want" && $age -lt 259200 ]]; then exit 0; 
 phone=$(cat "$state/phone")
 if ! xcrun devicectl device info details --device "$phone" --timeout 20 >/dev/null 2>&1; then echo "$(date) iPhone isn't nearby, trying again later."; exit 0; fi
 
-xcodebuild -project Onward.xcodeproj -scheme Onward -configuration Release -destination "generic/platform=iOS" \
-  -derivedDataPath build -allowProvisioningUpdates -quiet build
+# Builds for this exact phone, because a new team can't make a signing profile until its first device is registered.
+xcodebuild -project Onward.xcodeproj -scheme Onward -configuration Release -destination "id=$phone" -destination-timeout 60 \
+  -derivedDataPath build -allowProvisioningUpdates -allowProvisioningDeviceRegistration -quiet build
 xcrun devicectl device install app --device "$phone" build/Build/Products/Release-iphoneos/Onward.app >/dev/null
 echo "$want" > "$state/installed"
 echo "$(date) Installed version $(sed -n 's/^MARKETING_VERSION = //p' Config/Version.xcconfig)"
