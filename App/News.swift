@@ -5,6 +5,16 @@ enum News {
     struct Entry: Identifiable { var version: String, name: String, points: [String]; var id: String { version } }
 
     static let log = [
+        Entry(version: "0.2.5", name: "Made to fit", points: [
+            "Cards follow the curve of your screen, and tuck into the corner by your thumb when unfolded",
+            "Searching from a station platform finds the buses outside too, not just trains",
+            "Bus names around Coventry and Birmingham are shown in full",
+            "Routes that leave sooner but get there later are gone",
+            "Tries again by itself when a search gets dropped",
+            "The Dynamic Island shows the countdown on one line",
+            "The Classic map centres on you when a trip starts, not under the card",
+            "More search results fit while you type with the phone folded",
+        ]),
         Entry(version: "0.2.4", name: "Live times", points: [
             "Tube and London bus times are live now, and your trip moves to the next one you can catch",
             "See delays on London lines before you pick a route and on the way",

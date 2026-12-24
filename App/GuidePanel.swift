@@ -76,7 +76,7 @@ struct GuidePanel: View {
                 HStack(spacing: 10) {
                     small("End route", red: true) { ending = true }
                     small(session.fixing ? "Looking…" : "New route") { session.newRoute() }.disabled(session.fixing)
-                    if width != .regular { small(all ? "Hide steps" : "All steps") { withAnimation(.spring(duration: 0.4, bounce: 0.15)) { all.toggle() } } }
+                    if width != .regular { small(all ? "Hide steps" : "All steps", shape: all ? Look.pill : Look.cornerPill) { withAnimation(.spring(duration: 0.4, bounce: 0.15)) { all.toggle() } } }
                 }
                 // Three side by side can only grow so far before their names get cut off.
                 .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -107,11 +107,11 @@ struct GuidePanel: View {
         return (name + (spare < 60 ? ". Don't hang about." : ", \(Say.minutes(spare)) to spare"), false, false)
     }
 
-    private func small(_ title: String, red: Bool = false, _ act: @escaping () -> Void) -> some View {
+    private func small(_ title: String, red: Bool = false, shape: AnyShape? = nil, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
             Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 6)
                 .foregroundStyle(red ? Look.stop : Look.ink).frame(maxWidth: .infinity, minHeight: 44)
-                .background(red ? Look.stop.opacity(0.18) : Look.ink.opacity(0.14), in: Look.pill)
+                .background(red ? Look.stop.opacity(0.18) : Look.ink.opacity(0.14), in: shape ?? Look.pill)
         }
         .buttonStyle(Press())
     }

@@ -111,6 +111,22 @@ struct Trip: Codable, Hashable, Sendable, Identifiable {
 }
 
 extension Trip {
+    /// The same trip with its first and last walks carried on to where you really start and stop, at a metre a second, as station stairs are slow.
+    func stretched(from: Coord?, to: Coord?) -> Trip {
+        var t = self
+        if let from, var l = legs.first, l.mode == .walk, let edge = l.path.points.first {
+            let d = from.distance(to: edge)
+            l.path = Path([from] + l.path.points); l.from.coord = from; l.from.time -= d
+            for i in l.moves.indices { l.moves[i].along += d }
+            t.legs[0] = l
+        }
+        if let to, var l = t.legs.last, l.mode == .walk, let edge = l.path.points.last {
+            l.path = Path(l.path.points + [to]); l.to.coord = to; l.to.time += edge.distance(to: to)
+            t.legs[t.legs.count - 1] = l
+        }
+        return t
+    }
+
     /// The whole way on foot.
     static func onFoot(from: Coord, to: Coord, path: Path, moves: [Move], duration: TimeInterval, start: Date) -> Trip {
         Trip(legs: [Leg(mode: .walk, from: Stop(name: "Start", coord: from, time: start, platform: nil),
@@ -131,7 +147,11 @@ enum Ranking {
     /// The simple one first, then whatever beats it at something, then the rest by departure.
     static func rank(_ trips: [Trip], leaving: Date) -> [Choice] {
         var seen = Set<String>()
-        let unique = trips.filter { !$0.legs.isEmpty && seen.insert($0.id).inserted }
+        let all = trips.filter { !$0.legs.isEmpty && seen.insert($0.id).inserted }
+        // Nobody wants to set off sooner to get there later, unless it saves a real walk.
+        let unique = all.filter { t in
+            !all.contains { o in o.start >= t.start && o.end <= t.end && o.duration < t.duration && o.hassle < t.hassle && t.walking > o.walking - 180 }
+        }
         // Waiting at home counts too, or a quick trip in an hour would always win.
         func cost(_ t: Trip) -> Double { t.hassle + max(0, t.start.timeIntervalSince(leaving)) / 60 * 0.8 }
         guard let simple = unique.min(by: { cost($0) < cost($1) }) else { return [] }

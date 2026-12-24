@@ -36,6 +36,8 @@ final class Session {
     @ObservationIgnored private var askedFor: Leg?
     /// London lines with problems right now.
     private(set) var bad: [String: String] = [:]
+    /// The keyboard is up for a search.
+    var typing = false
     /// Bumped when the map should reframe.
     private(set) var frame = 0
     /// Where the card sits on screen, so the map can keep the route clear of it.
@@ -156,7 +158,7 @@ final class Session {
             guard let here = locator.fix?.coord else { if quietly { return }; problem = "Can't find where you are yet. Try again outside."; searching = false; return }
             do {
                 async let foot = walkTrip(from: here, to: to.coord)
-                let trips = try await service.plan(from: here, to: to.coord, at: arriveBy ? leave ?? .now : max(leave ?? .now, .now), arriveBy: arriveBy, mix: memory.mix) + (await foot)
+                let trips = try await ways(from: here, to: to.coord, at: arriveBy ? leave ?? .now : max(leave ?? .now, .now), arriveBy: arriveBy) + (await foot)
                 guard !Task.isCancelled else { return }
                 if quietly && trips.isEmpty { return }
                 show(quietly: quietly, Ranking.rank(trips, leaving: arriveBy ? trips.map(\.start).max() ?? .now : leave ?? .now))
@@ -186,6 +188,19 @@ final class Session {
         }
         // Kept for when there's no signal, too.
         if savedAt == nil, let to = destination, memory.lastSearch?.to.id == to.id, !choices.isEmpty { memory.lastSearch?.trips = choices.map(\.trip); memory.save() }
+    }
+
+    /// Every way there by transit. From inside a station it looks again from the street outside.
+    private func ways(from: Coord, to: Coord, at: Date = .now, arriveBy: Bool = false) async throws -> [Trip] {
+        let found = try await service.plan(from: from, to: to, at: at, arriveBy: arriveBy, mix: memory.mix)
+        let stuck = Transitous.stuck(found, from: from, to: to, at: arriveBy ? .distantFuture : at)
+        guard memory.mix.ridesAnything, stuck.from || stuck.to else { return found }
+        async let out = stuck.from ? Walker.street(from: from, towards: to) : nil
+        async let off = stuck.to ? Walker.street(from: to, towards: from) : nil
+        let (a, b) = await (out, off)
+        guard a != nil || b != nil, let more = try? await service.plan(from: a ?? from, to: b ?? to, at: at, arriveBy: arriveBy, mix: memory.mix) else { return found }
+        // The way out takes time too, so leave out any you'd have to have left for already.
+        return found + more.map { $0.stretched(from: a == nil ? nil : from, to: b == nil ? nil : to) }.filter { arriveBy || $0.start >= at.addingTimeInterval(-20) }
     }
 
     /// Walking all the way, when that's sane. It ignores the walk limit if walking is all you allowed.
@@ -404,7 +419,7 @@ final class Session {
                     tell(Cue(text: "No signal for a new route. \(Rescue.point(from: here, to: goal))"))
                 }
             case .newTrip:
-                if let trips = try? await service.plan(from: here, to: to.coord, mix: memory.mix) + walkTrip(from: here, to: to.coord), let best = Ranking.rank(trips, leaving: .now).first {
+                if let trips = try? await ways(from: here, to: to.coord) + walkTrip(from: here, to: to.coord), let best = Ranking.rank(trips, leaving: .now).first {
                     memory.lastSearch = .init(to: to, trips: trips, made: .now)
                     let ready = await Platforms.shared.fill(Walker.improve(best.trip))
                     var g = Guide(trip: ready, now: .now)

@@ -26,12 +26,13 @@ struct TripMap: View {
         // Folding resizes the map in steps, so wait for it to settle. It can also stop the map halfway back to you.
         .task(id: frame) {
             try? await Task.sleep(for: .milliseconds(350))
-            if !Task.isCancelled, session.trip != nil { return reframe() }
-            guard !Task.isCancelled, session.trip == nil, let here = session.locator.last?.coordinate else { return }
-            // Asking for you again while it thinks it's already there does nothing, so go to the spot first.
-            camera = .region(.init(center: here, latitudinalMeters: 1500, longitudinalMeters: 1500))
-            try? await Task.sleep(for: .milliseconds(50))
-            if !Task.isCancelled, session.trip == nil { reframe() }
+            if !Task.isCancelled { await recenter() }
+        }
+        // So can the card changing size as a trip starts, and the map then calls that your own panning.
+        .task(id: session.frame) {
+            try? await Task.sleep(for: .milliseconds(900))
+            guard !Task.isCancelled, !Look.museum, session.trip != nil, target == nil else { return }
+            await recenter()
         }
         .onChange(of: session.frame) { reframe() }
         .onChange(of: session.chosen) { reframe() }
@@ -76,7 +77,7 @@ struct TripMap: View {
         .mapScope(controls)
     }
 
-    /// Where the compass and location buttons go: under the Duo's clock column, folded or not, by a right thumb.
+    /// Where the compass and location buttons go: under the Duo's clock column when it's closed, beside the card when it's open.
     struct Dock: Equatable { var right: Double, bottom: Double, across = false }
     private var dock: Dock? {
         let card = session.card
@@ -84,7 +85,7 @@ struct TripMap: View {
         // Half folded, the card has the other half to itself.
         if !card.intersects(frame) { return Dock(right: 13, bottom: 13) }
         // Beside the card, level with its bottom.
-        if card.width < frame.width * 0.6 { return Dock(right: 13, bottom: max(12, frame.maxY - card.maxY)) }
+        if card.width < frame.width * 0.6 { return Dock(right: frame.maxX - card.minX + 12, bottom: max(12, frame.maxY - card.maxY)) }
         // Above the card, if there's room left under the column, which ends about 230 points down. The museum's card slopes away at the side, so follow it down.
         let top = card.minY + (Look.museum ? 16 : 0), room = top - frame.minY - 230
         return room < 52 ? nil : Dock(right: 26, bottom: frame.maxY - top + 8, across: room < 106)
@@ -102,6 +103,14 @@ struct TripMap: View {
     private var target: MKMapRect? {
         if let g = session.guide, !g.finished { return g.leg.mode == .walk ? nil : box(g.leg.path.points) }
         return session.trip.map { box($0.legs.flatMap(\.path.points)) }
+    }
+
+    private func recenter() async {
+        guard target == nil, let here = session.locator.last?.coordinate else { return session.trip == nil ? () : reframe() }
+        // Asking for you again while it thinks it's already there does nothing, so go to the spot first.
+        camera = .region(.init(center: here, latitudinalMeters: 1500, longitudinalMeters: 1500))
+        try? await Task.sleep(for: .milliseconds(50))
+        if !Task.isCancelled { reframe() }
     }
 
     private func reframe() {

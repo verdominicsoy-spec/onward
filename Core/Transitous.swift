@@ -52,7 +52,10 @@ struct Transitous: Sendable {
     private func get(_ url: URL) async throws -> Data {
         var r = URLRequest(url: url, timeoutInterval: 25)
         r.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-        guard let (data, res) = try? await URLSession.shared.data(for: r) else { throw TransitError.offline }
+        // It drops the odd search, so ask once more before blaming your signal.
+        var got = try? await URLSession.shared.data(for: r)
+        if got == nil { try await Task.sleep(nanoseconds: 1_500_000_000); got = try? await URLSession.shared.data(for: r) }
+        guard let (data, res) = got else { throw TransitError.offline }
         guard (res as? HTTPURLResponse)?.statusCode == 200 else { throw TransitError.busy }
         return data
     }
@@ -63,10 +66,25 @@ struct Transitous: Sendable {
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
         guard let reply = try? dec.decode(Reply.self, from: data) else { throw TransitError.unreadable }
-        return reply.itineraries.filter { !$0.legs.contains { $0.cancelled == true && $0.mode != "WALK" } }.map { trip($0) }
+        let names = Set(reply.itineraries.flatMap(\.legs).flatMap { [$0.from.name, $0.to.name, $0.headsign ?? ""] + ($0.intermediateStops ?? []).map(\.name) })
+        return reply.itineraries.filter { !$0.legs.contains { $0.cancelled == true && $0.mode != "WALK" } }.map { trip($0, names) }
     }
 
-    private static func trip(_ i: Reply.Itinerary) -> Trip {
+    /// West Midlands buses cut where they're going to 19 letters, such as "Pool Meadow Bus Sta". Finish it from the other names, or drop the half word.
+    static func whole(_ sign: String, _ company: String?, _ names: Set<String>) -> String {
+        guard company == "West Midlands Bus", sign.count == 19 else { return sign }
+        if let full = names.filter({ $0.count > 19 && $0.hasPrefix(sign) }).min(by: { ($0.count, $0) < ($1.count, $1) }) { return full }
+        return sign.split(separator: " ").dropLast().joined(separator: " ")
+    }
+
+    /// Whether you, or the place you're going, may be on a station platform. The search can't find the way from there to the street, so it only offers trains.
+    static func stuck(_ trips: [Trip], from: Coord, to: Coord, at: Date) -> (from: Bool, to: Bool) {
+        guard let soonest = trips.map(\.start).min(), soonest.timeIntervalSince(at) < 3600 else { return (true, true) }
+        return (trips.contains { t in t.rides.first.map { $0.mode == .train && $0.from.coord.distance(to: from) < 150 } ?? false },
+                trips.contains { t in t.rides.last.map { $0.mode == .train && $0.to.coord.distance(to: to) < 150 } ?? false })
+    }
+
+    private static func trip(_ i: Reply.Itinerary, _ names: Set<String>) -> Trip {
         let last = i.legs.count - 1
         return Trip(legs: i.legs.enumerated().map { n, l in
             let mode = Mode(motis: l.mode)
@@ -85,7 +103,7 @@ struct Transitous: Sendable {
                 from: stop(l.from, l.startTime, n == 0 && l.from.name == "START" ? "Start" : nil),
                 to: stop(l.to, l.endTime, n == last && l.to.name == "END" ? "your destination" : nil),
                 line: l.routeShortName ?? "", // The Circle line ends where it starts, and "towards" the stop you're at is no help.
-                headsign: l.headsign.flatMap { Say.place($0) == Say.place(l.from.name) ? nil : $0 } ?? "",
+                headsign: l.headsign.flatMap { Say.place($0) == Say.place(l.from.name) ? nil : whole($0, l.agencyName, names) } ?? "",
                 company: (l.agencyName ?? "").replacingOccurrences(of: " (TfL)", with: ""),
                 between: (l.intermediateStops ?? []).map { stop($0, $0.arrival ?? $0.departure ?? l.startTime) },
                 path: path, moves: mode == .walk && !inside(i.legs, n) ? Turns.find(path: path, pieces: pieces) : [],

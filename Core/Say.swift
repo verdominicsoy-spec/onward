@@ -50,7 +50,8 @@ enum Say {
         case .tube: return leg.line.isEmpty ? "tube" : "\(leg.line) line"
         case .train:
             let who = leg.company.isEmpty ? leg.line : leg.company
-            return who.isEmpty ? "train" : "\(who) train"
+            // "West Midlands Trains train" says it twice.
+            return who.isEmpty ? "train" : "\(who.hasSuffix(" Trains") ? String(who.dropLast(7)) : who) train"
         default: return leg.line.isEmpty ? leg.mode.noun : "\(leg.line) \(leg.mode.noun)"
         }
     }

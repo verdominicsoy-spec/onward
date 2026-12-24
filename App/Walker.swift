@@ -25,6 +25,14 @@ enum Walker {
         return Walk(path: path, moves: moves, duration: route.expectedTravelTime)
     }
 
+    /// Out on the street, on the way from one place towards another. Far enough to have left a station.
+    static func street(from: Coord, towards to: Coord) async -> Coord? {
+        // Apple won't walk you to another city, so aim for a spot 600 metres along.
+        let d = from.distance(to: to), t = d > 600 ? 600 / d : 1
+        guard let w = await fetch(from: from, to: Coord(lat: from.lat + (to.lat - from.lat) * t, lon: from.lon + (to.lon - from.lon) * t)), w.path.length > 100 else { return nil }
+        return w.path.point(at: 100)
+    }
+
     /// Improves every outdoor walk in a trip. Anything that fails keeps what it had.
     static func improve(_ trip: Trip) async -> Trip {
         let found = await withTaskGroup(of: (Int, Walk?).self) { group in

@@ -17,32 +17,43 @@ struct RootView: View {
     }
 }
 
-/// Bottom of the screen when closed, bottom right when open, where a right thumb reaches. Closed, it runs the full width and stops short of the Duo's status column.
+/// Bottom of the screen when closed, tucked into the bottom right corner when open, where a right thumb reaches. Either way it stops short of the Duo's clock column.
 private struct PanelHolder: View {
     @Environment(Session.self) private var session
     @Environment(\.horizontalSizeClass) private var width
     var body: some View {
         let open = width == .regular
+        // With the keyboard up there's hardly any room under the clock column, so go beside it.
+        let beside = !open && session.typing && session.screen == .home
         VStack(spacing: 0) {
-            Spacer(minLength: open ? 0 : 194)
+            // Clear of the clock column, which ends higher when it's open.
+            Spacer(minLength: open ? 104 : beside ? 0 : 194)
             Panel()
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { session.card = $0 }
                 .frame(maxWidth: open ? 360 : 520)
+                .padding(.trailing, beside ? 68 : 0)
         }
         // A card too tall for the screen grows up, not off the bottom.
         .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: open ? .bottomTrailing : .bottom)
         .padding(12)
-        .ignoresSafeArea(.container, edges: open ? [] : [.horizontal, .bottom])
+        .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
         .animation(.spring(duration: 0.45, bounce: 0.18), value: session.screen)
+        .animation(.spring(duration: 0.4, bounce: 0.1), value: beside)
     }
 }
 
 private struct Panel: View {
     @Environment(Session.self) private var session
     @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.horizontalSizeClass) private var width
+    @State private var corners: RectangleCornerRadii?
     var body: some View {
         let rise: CGFloat = Look.museum ? 24 : 0
-        let shape = Look.museum ? AnyShape(Hill(rise: rise)) : AnyShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
+        // The bottom corners run parallel to the screen's, which on the Duo are round outside and nearly square at the hinge.
+        let round = { (r: CGFloat?, least: CGFloat) in max(r ?? 0, least) }
+        let base = UnevenRoundedRectangle(topLeadingRadius: Look.museum ? 0 : Hill.side, bottomLeadingRadius: round(corners?.bottomLeading, width == .regular ? Hill.side : 16),
+                                          bottomTrailingRadius: round(corners?.bottomTrailing, Hill.side), topTrailingRadius: Look.museum ? 0 : Hill.side, style: .continuous)
+        let shape = Look.museum ? AnyShape(Hill(rise: rise).intersection(base)) : AnyShape(base)
         Group {
             switch session.screen {
             case .home: HomePanel()
@@ -58,6 +69,7 @@ private struct Panel: View {
         .background { if solid || Look.museum { shape.fill(Look.card) } }
         .glassEffect(solid || Look.museum ? .identity : .regular.tint(.black.opacity(0.45)), in: shape)
         .clipShape(shape)
+        .onGeometryChange(for: RectangleCornerRadii?.self) { $0.concentricCornerRadii } action: { corners = $0 }
         // On the edge, so half the dot stands above the card.
         .overlay(alignment: .top) {
             if rise > 0, session.screen == .guiding, let s = session.status {

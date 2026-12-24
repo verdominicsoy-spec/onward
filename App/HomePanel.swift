@@ -59,6 +59,7 @@ struct HomePanel: View {
         .animation(.smooth(duration: 0.35), value: session.note)
         .animation(.smooth(duration: 0.35), value: session.query.isEmpty)
         .animation(.smooth(duration: 0.35), value: session.filling)
+        .onChange(of: typing) { _, now in session.typing = now }
         .onChange(of: session.filling) { _, now in typing = now != nil }
         .sheet(isPresented: $settings) { SettingsSheet() }
     }
@@ -108,7 +109,7 @@ struct MainButton: View {
     var body: some View {
         Button(action: action) {
             Group { if busy { ProgressView().tint(.black) } else { Text(title) } }
-                .font(.headline).foregroundStyle(.black).frame(maxWidth: .infinity, minHeight: 50).background(Look.accent, in: Look.pill)
+                .font(.headline).foregroundStyle(.black).frame(maxWidth: .infinity, minHeight: 50).background(Look.accent, in: Look.cornerPill)
         }
         .buttonStyle(Press()).disabled(busy)
     }

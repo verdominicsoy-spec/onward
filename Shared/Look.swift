@@ -24,6 +24,8 @@ enum Look {
     @MainActor static var stop: Color { museum ? pair(0x9E211C, 0xFF9C96) : hex(0xFF9C96) }
     @MainActor static var heavy: Font.Weight { museum ? .medium : .bold }
     @MainActor static var pill: AnyShape { museum ? AnyShape(CutPaper()) : AnyShape(Capsule()) }
+    /// For the button in the card's bottom right corner, which is as round as the screen's.
+    @MainActor static var cornerPill: AnyShape { museum ? AnyShape(CutPaper(nested: true)) : AnyShape(Capsule()) }
 }
 
 private func hex(_ v: Int) -> Color { Color(red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255) }
@@ -40,10 +42,11 @@ enum Style: String, CaseIterable, Identifiable { case classic, museum; var id: S
 
 /// A rounded box cut with scissors: no corner quite matches another.
 struct CutPaper: Shape {
+    var nested = false
     func path(in r: CGRect) -> SwiftUI.Path {
         let d = min(r.height * 0.05, 3), c = min(r.height, r.width) * 0.3
         let p = [CGPoint(x: r.minX + d, y: r.minY), CGPoint(x: r.maxX, y: r.minY + d), CGPoint(x: r.maxX - d, y: r.maxY), CGPoint(x: r.minX, y: r.maxY - d * 0.6)]
-        let radius = [c, c * 0.7, c * 1.15, c * 0.8]
+        let radius = [c, c * 0.7, nested ? min(r.height * 0.55, 28) : c * 1.15, c * 0.8]
         var path = SwiftUI.Path()
         path.move(to: CGPoint(x: r.midX, y: r.minY + d / 2))
         for i in [1, 2, 3, 0] { path.addArc(tangent1End: p[i], tangent2End: p[(i + 1) % 4], radius: radius[i]) }
@@ -52,7 +55,7 @@ struct CutPaper: Shape {
     }
 }
 
-/// A card whose top edge is the horizon. Horizon draws the same curve when it's inset by `side` and as tall as `rise`.
+/// A card whose top edge is the horizon. Its bottom corners stay square, for the card to round like the screen's. Horizon draws the same curve when it's inset by `side` and as tall as `rise`.
 struct Hill: Shape {
     static let side: CGFloat = 34
     var rise: CGFloat
@@ -65,8 +68,8 @@ struct Hill: Shape {
         p.move(to: .init(x: r.minX + s, y: top))
         p.addQuadCurve(to: .init(x: r.maxX - s, y: top), control: .init(x: r.midX, y: r.minY - rise))
         p.addArc(tangent1End: .init(x: r.maxX, y: shoulder), tangent2End: .init(x: r.maxX, y: r.maxY), radius: s * 0.9)
-        p.addArc(tangent1End: .init(x: r.maxX, y: r.maxY), tangent2End: .init(x: r.minX, y: r.maxY), radius: s)
-        p.addArc(tangent1End: .init(x: r.minX, y: r.maxY), tangent2End: .init(x: r.minX, y: shoulder), radius: s)
+        p.addLine(to: .init(x: r.maxX, y: r.maxY))
+        p.addLine(to: .init(x: r.minX, y: r.maxY))
         p.addArc(tangent1End: .init(x: r.minX, y: shoulder), tangent2End: .init(x: r.minX + s, y: top), radius: s * 0.9)
         p.closeSubpath()
         return p

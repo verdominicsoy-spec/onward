@@ -255,6 +255,36 @@ final class GuideTests: XCTestCase {
         XCTAssertTrue(Say.board(tube).hasSuffix("from the northbound platform"))
     }
 
+    func testCoventry() throws {
+        let trips = try load("coventry"), signs = trips.flatMap(\.rides).map(\.headsign)
+        XCTAssertEqual(trips.count, 5)
+        XCTAssertFalse(signs.contains { $0.count == 19 && $0 == "University Intercha" })
+        XCTAssertEqual(Transitous.whole("Pool Meadow Bus Sta", "West Midlands Bus", ["Pool Meadow Bus Station", "Pool"]), "Pool Meadow Bus Station")
+        XCTAssertEqual(Transitous.whole("Bishop Ullathorne S", "West Midlands Bus", []), "Bishop Ullathorne")
+        XCTAssertEqual(Transitous.whole("Nineteen letters ok", "Stagecoach", []), "Nineteen letters ok")
+        XCTAssertEqual(Say.service(trips[0].rides[0]), "West Midlands train")
+        // On the platforms it only offers trains, so it has to look again from the street. From the cathedral it doesn't.
+        let station = Coord(lat: 52.4007, lon: -1.5136), far = Coord(lat: 52.3793, lon: -1.5614), at = trips[0].start
+        XCTAssertTrue(Transitous.stuck(Array(trips.prefix(2)), from: station, to: far, at: at).from)
+        XCTAssertFalse(Transitous.stuck(Array(trips.prefix(2)), from: station, to: far, at: at).to)
+        XCTAssertFalse(Transitous.stuck(Array(trips.suffix(3)), from: Coord(lat: 52.4084, lon: -1.5073), to: far, at: at).from)
+        XCTAssertTrue(Transitous.stuck([], from: station, to: far, at: at).from)
+        // Starting further back takes longer, and you're on the route from the first step.
+        let trip = trips.last!, first = trip.legs[0], back = Coord(lat: first.path.points[0].lat + 0.0009, lon: first.path.points[0].lon)
+        let longer = trip.stretched(from: back, to: nil)
+        XCTAssertEqual(longer.start.timeIntervalSince(trip.start), -100, accuracy: 2)
+        XCTAssertEqual(longer.legs[0].path.length - first.path.length, 100, accuracy: 2)
+        XCTAssertEqual(longer.legs[0].end, first.end)
+        XCTAssertEqual(longer.end, trip.end)
+    }
+
+    func testHidesPointlessTrips() throws {
+        let t = Date(timeIntervalSince1970: 1_790_000_000)
+        func walk(_ from: Double, _ to: Double) -> Trip { .onFoot(from: Coord(lat: 52, lon: -1), to: Coord(lat: 52.01, lon: -1), path: Path([Coord(lat: 52, lon: -1), Coord(lat: 52.01, lon: -1)]), moves: [], duration: to - from, start: t + from) }
+        // Leaving first and arriving last loses. Leaving later and arriving later is a real choice.
+        XCTAssertEqual(Ranking.rank([walk(0, 5000), walk(600, 1500), walk(1200, 2100)], leaving: t).map(\.trip.start), [t + 600, t + 1200])
+    }
+
     func testLiveTimes() throws {
         let t = Date(timeIntervalSince1970: 1_790_000_000)
         func due(_ id: String, _ s: Double, _ line: String = "northern") -> Platforms.Due { .init(lineId: line, vehicleId: id, expectedArrival: t + s) }

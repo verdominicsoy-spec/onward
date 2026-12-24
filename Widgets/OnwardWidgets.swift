@@ -22,21 +22,23 @@ struct TripLiveActivity: Widget {
         } dynamicIsland: { c in
             let s = c.state, accent = (c.attributes.accent ?? .white).color
             return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) {
-                    Image(systemName: s.symbol).font(.title2.weight(.semibold)).foregroundStyle(accent).padding(.leading, 6)
-                }
-                DynamicIslandExpandedRegion(.trailing) {
-                    Countdown(until: s.until).font(.title3.weight(.semibold)).multilineTextAlignment(.trailing).frame(maxWidth: 80).padding(.trailing, 6)
-                }
-                DynamicIslandExpandedRegion(.center) {
-                    VStack(spacing: 1) {
-                        Text(s.title).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
-                        Text(s.detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    .multilineTextAlignment(.center)
-                }
+                // All in one region. The Duo's camera sits at the side, which leaves the others too narrow for a clock.
                 DynamicIslandExpandedRegion(.bottom) {
-                    HStack(spacing: 14) { StepBar(value: s.progress, color: accent); StepButton(status: s, accent: accent) }.padding(.horizontal, 6).padding(.top, 4)
+                    VStack(spacing: 12) {
+                        HStack(alignment: .top, spacing: 12) {
+                            Image(systemName: s.symbol).font(.title2.weight(.semibold)).foregroundStyle(accent).frame(width: 28)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(s.title).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
+                                Detail(text: s.detail).font(.footnote).foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            if s.phase != .done {
+                                Countdown(until: s.until).font(.title3.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7).multilineTextAlignment(.trailing).frame(width: 74, alignment: .trailing)
+                            }
+                        }
+                        HStack(spacing: 14) { StepBar(value: s.progress, color: accent); StepButton(status: s, accent: accent) }
+                    }
+                    .fontDesign(c.attributes.accent == .clay ? .serif : nil).padding(.horizontal, 6)
                 }
             } compactLeading: {
                 Image(systemName: s.symbol).foregroundStyle(accent)
@@ -49,6 +51,12 @@ struct TripLiveActivity: Widget {
             .keylineTint(accent)
         }
     }
+}
+
+/// Where it's tight, only the first part: "In 10 metres", without "towards Marble Arch".
+private struct Detail: View {
+    var text: String
+    var body: some View { ViewThatFits(in: .horizontal) { Text(text); Text(text.components(separatedBy: ", ")[0]) }.lineLimit(1) }
 }
 
 private struct LockScreen: View {
@@ -89,9 +97,7 @@ private struct LockScreen: View {
     private var words: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(status.title).font(.headline).lineLimit(2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true)
-            // Beside the map, only the first part fits: "In 10 metres", without "towards Marble Arch".
-            ViewThatFits(in: .horizontal) { Text(status.detail); Text(status.detail.components(separatedBy: ", ")[0]) }
-                .font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+            Detail(text: status.detail).font(.subheadline).foregroundStyle(.white.opacity(0.75))
         }
     }
     @ViewBuilder private func countdown(_ side: TextAlignment) -> some View {
