@@ -163,9 +163,17 @@ struct MuseumMap: UIViewRepresentable {
                 framed = true
             } else if let me = map.userLocation.location?.coordinate {
                 map.setRegion(.init(center: me, latitudinalMeters: 1000, longitudinalMeters: 1000), animated: false)
-                map.setUserTrackingMode(.follow, animated: animated)
+                map.setUserTrackingMode(.followWithHeading, animated: animated)
                 framed = true
             }
+        }
+
+        private var mode = MKUserTrackingMode.none
+        /// After you've dragged the map, one tap on the location button locks it to you and your direction again, not just to you.
+        func mapView(_ map: MKMapView, didChange new: MKUserTrackingMode, animated: Bool) {
+            let old = mode
+            mode = new
+            if old == .none, new == .follow { map.setUserTrackingMode(.followWithHeading, animated: animated) }
         }
 
         func mapView(_ map: MKMapView, regionWillChangeAnimated animated: Bool) {

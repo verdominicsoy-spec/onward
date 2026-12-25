@@ -209,9 +209,14 @@ struct Guide: Codable, Sendable {
         if let late = spare(now), late < -60, let ride = next, ride.mode == .train, now.timeIntervalSince(legStarted) > 90, once("tight") {
             return ([Cue(text: "You're about \(Say.minutes(-late)) behind for the \(Say.service(ride)) at \(Say.clock(ride.start)). Speed up, or tap New route.")], nil)
         }
-        for (n, m) in leg.moves.enumerated().reversed() where m.along - along < 25 && m.along - along > -15 {
-            if once("move\(n)") { return ([Cue(text: m.text + ".")], nil) }
-            break
+        // A turn right after another is said along with it, so there's time to take it in.
+        var due: [(offset: Int, element: Move)] = []
+        for m in leg.moves.enumerated() where m.element.along - along > -15 && !said.contains("move\(m.offset)") {
+            if m.element.along - along < 25 || due.last.map({ m.element.along - $0.element.along < 15 }) == true { due.append(m) }
+        }
+        if !due.isEmpty {
+            for (n, _) in due { said.insert("move\(n)") }
+            return ([Cue(text: due.enumerated().map { $0 == 0 ? $1.element.text : "Then \($1.element.text.lowercasedFirst)" }.joined(separator: ". ") + ".")], nil)
         }
         return ([], nil)
     }

@@ -8,7 +8,7 @@ struct TripMap: View {
     @State private var aim = 0
     @State private var settle = 0
     @Namespace private var controls
-    @State private var camera: MapCameraPosition = .userLocation(fallback: .automatic)
+    @State private var camera: MapCameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
 
     var body: some View {
         Group {
@@ -75,6 +75,10 @@ struct TripMap: View {
             }
         }
         .mapScope(controls)
+        // After you've dragged the map, one tap on the location button locks it to you and your direction again, not just to you.
+        .onChange(of: camera) { old, new in
+            if !old.followsUserLocation, new.followsUserLocation, !new.followsUserHeading { camera = .userLocation(followsHeading: true, fallback: .automatic) }
+        }
     }
 
     /// Where the compass and location buttons go: under the Duo's clock column when it's closed, beside the card when it's open.
@@ -117,7 +121,7 @@ struct TripMap: View {
         nudge = nudge == 0 ? 1 : 0
         aim += 1
         withAnimation(.spring(duration: 0.7, bounce: 0.1)) {
-            camera = target.map { .rect($0) } ?? .userLocation(fallback: session.guide.map { .rect(box($0.leg.path.points)) } ?? .automatic)
+            camera = target.map { .rect($0) } ?? .userLocation(followsHeading: true, fallback: session.guide.map { .rect(box($0.leg.path.points)) } ?? .automatic)
         }
     }
 

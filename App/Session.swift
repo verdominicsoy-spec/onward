@@ -420,12 +420,13 @@ final class Session {
             case .newWalk:
                 guard let goal = guide?.leg.to.coord else { return }
                 let index = guide?.index
-                let w = await Walker.fetch(from: here, to: goal)
+                var w = await Walker.fetch(from: here, to: goal)
+                if let found = w { w = await Walker.named(found) }
                 guard var g = guide, g.index == index else { return }
                 if let w {
                     g.replaceWalk(path: w.path, moves: w.moves, duration: w.duration, now: .now)
                     guide = g; frame += 1; maps.forget(g.index); maps.draw(g.trip, from: g.index)
-                    tell(Cue(text: w.moves.first.map { "New route. \($0.text)." } ?? "New route. Keep going."))
+                    tell(Cue(text: w.moves.first.map { $0.along < 40 ? "New route. \($0.text)." : "New route. Go \(Say.metres($0.along)), then \($0.text.lowercasedFirst)." } ?? "New route. Keep going."))
                 } else {
                     g.replaceWalk(path: Path([here, goal]), moves: [], duration: here.distance(to: goal) / 1.2, now: .now)
                     guide = g; frame += 1; maps.forget(g.index); maps.draw(g.trip, from: g.index)

@@ -5,6 +5,12 @@ enum News {
     struct Entry: Identifiable { var version: String, name: String, points: [String]; var id: String { version } }
 
     static let log = [
+        Entry(version: "0.2.9", name: "Right on time", points: [
+            "Walking turns are called at the turn itself. They used to come one turn early",
+            "Turns onto a sidewalk or path now say which street, or name something you can see",
+            "Two turns close together are said in one go",
+            "The map follows you and turns to face the way you're heading",
+        ]),
         Entry(version: "0.2.8", name: "Bigger map", points: [
             "The lock screen map fills the whole card and follows you street by street",
             "Zoom out to see the whole step, or back in, without unlocking",

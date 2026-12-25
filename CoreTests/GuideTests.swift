@@ -121,6 +121,30 @@ final class GuideTests: XCTestCase {
         XCTAssertNil(Rescue.find(in: trips, near: Coord(lat: 50, lon: 0), after: missed.start))
     }
 
+    func testVagueTurnsGetAName() {
+        func say(_ t: String, _ street: String?, _ sight: String?) -> String? { Vague(t)?.name(t, street: street, sight: sight) }
+        XCTAssertEqual(say("Take a right onto the sidewalk", "Oxford Street", "Greggs"), "Take a right onto the sidewalk on Oxford Street")
+        XCTAssertEqual(say("Take a left onto the path", "Hales Street", "Whittle Arch"), "Take a left onto the path by Whittle Arch")
+        XCTAssertEqual(say("Take a right", "Hales Street", nil), "Take a right near Hales Street")
+        XCTAssertEqual(say("At the roundabout, take a left", nil, nil), "At the roundabout, take a left")
+        XCTAssertEqual(Vague("Take a right onto the path")?.name("Take a right onto the path", street: nil, sight: nil, on: Vague.street(in: "Take a slight left turn onto Albany Road")), "Take a right onto the path off Albany Road")
+        XCTAssertNil(Vague.street(in: "Take a right onto the path"))
+        XCTAssertEqual(Vague.street("Friars House", address: "Friars House, Manor House Drive"), "Manor House Drive")
+        XCTAssertNil(Vague.street("Central Flats", address: nil))
+        XCTAssertEqual(Vague.street("Oxford Street", address: "360 Oxford Street"), "Oxford Street")
+        for named in ["Take a left onto Warwick Road", "Take a right onto Turn", "Walk down the stairs on the right", "Cross Eaton Road and continue straight", "Start on Praed Street"] { XCTAssertNil(Vague(named), named) }
+        XCTAssertEqual(Vague.sight("Pool Meadow Bus Station (Stand C)"), "Pool Meadow Bus Station")
+        XCTAssertNil(Vague.sight("Coventry Stop"))
+    }
+
+    func testTwoCloseTurnsAreBothSaid() {
+        let a = Coord(lat: 53.4794, lon: -2.2453), b = Coord(lat: 53.4794, lon: -2.2407), p = Path([a, b])
+        let t = Trip.onFoot(from: a, to: b, path: p, moves: [Move(along: 150, text: "Take a right", symbol: ""), Move(along: 162, text: "Take a left", symbol: "")], duration: 300, start: Date())
+        let said = replay(t).log.map(\.1)
+        XCTAssertEqual(said.dropFirst().first, "Take a right. Then take a left.", "\(said)")
+        XCTAssertEqual(said.count, 3, "\(said)")
+    }
+
     func testWalkingAllTheWay() {
         let a = Coord(lat: 53.4794, lon: -2.2453), corner = Coord(lat: 53.4794, lon: -2.2407), b = Coord(lat: 53.4763, lon: -2.2407)
         let p = Path([a, corner, b])
