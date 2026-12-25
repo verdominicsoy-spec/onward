@@ -46,6 +46,8 @@ struct MapSpot: Codable, Hashable, Sendable {
     var file: String
     var x: Double
     var y: Double
+    /// Whether it shows the whole step or just around you. Nil when there's only one view.
+    var whole: Bool?
 }
 
 /// Follows a trip and decides what to say. Holds no clocks, radios or speakers, so every trip can be replayed in a test.

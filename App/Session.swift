@@ -73,6 +73,14 @@ final class Session {
         NotificationCenter.default.addObserver(forName: .nextStep, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.skip() }
         }
+        NotificationCenter.default.addObserver(forName: .mapZoom, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let g = self.guide else { return }
+                self.memory.wholeMap = self.memory.wholeMap != true
+                self.memory.save()
+                self.settle(g, cues: [], moved: false)
+            }
+        }
         // Pick up where you left off if iOS closed the app mid trip.
         if let a = memory.active, a.guide.trip.end.timeIntervalSinceNow > -3600 {
             destination = a.to
@@ -343,7 +351,7 @@ final class Session {
         if s != status { status = s }
         say(cues)
         var shown = s
-        if !g.finished { shown.map = maps.spot(g.index, s.progress) }
+        if !g.finished { shown.map = maps.spot(g.index, s.progress, whole: memory.wholeMap == true) }
         lock.update(shown, urgent: UIApplication.shared.applicationState == .active ? nil : cues.first { $0.urgent }?.text)
         lock.plan(g.backups(now: .now))
         if moved { frame += 1 }

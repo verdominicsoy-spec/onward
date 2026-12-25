@@ -66,16 +66,17 @@ private struct LockScreen: View {
     var body: some View {
         Group {
             if let spot = status.map, let image = spot.url.flatMap({ UIImage(contentsOfFile: $0.path) }) {
-                HStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(alignment: .top, spacing: 10) { symbol.font(.title2.weight(.semibold)); words }
-                        Spacer(minLength: 0)
-                        HStack(spacing: 10) { countdown(.leading); Spacer(minLength: 0); StepButton(status: status, accent: accent) }
-                        foot
-                    }
-                    LegMap(image: image, spot: spot, accent: accent)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .top, spacing: 10) { symbol.font(.title2.weight(.semibold)); words }.frame(maxWidth: 200, alignment: .leading)
+                    Spacer(minLength: 0)
+                    HStack(spacing: 10) { countdown(.leading).lineLimit(1).minimumScaleFactor(0.6); StepButton(status: status, accent: accent) }
+                    HStack(alignment: .bottom) { foot.frame(maxWidth: 200, alignment: .leading); Spacer(minLength: 0) }
                 }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: MapSpot.size.height)
+                .background { LegMap(image: image, spot: spot, accent: accent) }
+                .overlay(alignment: .bottomTrailing) { if let whole = spot.whole { ZoomButton(whole: whole) } }
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .top, spacing: 14) {
@@ -87,9 +88,9 @@ private struct LockScreen: View {
                     HStack(spacing: 14) { StepBar(value: status.progress, color: accent); StepButton(status: status, accent: accent) }
                     foot
                 }
+                .padding(16)
             }
         }
-        .padding(16)
         .foregroundStyle(.white)
     }
 
@@ -116,16 +117,33 @@ private struct LegMap: View {
     var spot: MapSpot
     var accent: Color
     var body: some View {
-        Image(uiImage: image).resizable()
-            .overlay {
-                GeometryReader { g in
-                    Circle().fill(accent).stroke(.white, lineWidth: 3).frame(width: 15, height: 15).shadow(radius: 2)
-                        .position(x: g.size.width * spot.x, y: g.size.height * spot.y)
+        GeometryReader { g in
+            // Fills the card and keeps the right side, where the route is.
+            let size = MapSpot.size, scale = max(g.size.width / size.width, g.size.height / size.height)
+            Image(uiImage: image).resizable()
+                .frame(width: size.width * scale, height: size.height * scale)
+                .overlay { LinearGradient(stops: [.init(color: .black.opacity(0.88), location: 0.45), .init(color: .clear, location: 0.75)], startPoint: .leading, endPoint: .trailing) }
+                .overlay {
+                    Circle().fill(accent).stroke(.white, lineWidth: 3).frame(width: 17, height: 17).shadow(radius: 3)
+                        .position(x: size.width * scale * spot.x, y: size.height * scale * spot.y)
                 }
-            }
-            .frame(width: MapSpot.size.width, height: MapSpot.size.height)
-            .clipShape(.rect(cornerRadius: 14))
-            .accessibilityLabel("Map of this part of the trip")
+                .frame(width: g.size.width, height: g.size.height, alignment: .trailing)
+                .clipped()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Map of this part of the trip")
+    }
+}
+
+private struct ZoomButton: View {
+    var whole: Bool
+    var body: some View {
+        Button(intent: MapZoomIntent()) {
+            Image(systemName: whole ? "plus.magnifyingglass" : "minus.magnifyingglass").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                .frame(width: 34, height: 34).background(.black.opacity(0.65), in: .circle).padding(10).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(whole ? "Zoom in to where you are" : "Show the whole step")
     }
 }
 

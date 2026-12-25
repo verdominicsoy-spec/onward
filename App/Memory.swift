@@ -15,6 +15,8 @@ struct Memory: Codable {
     var saved: [Place]?
     var reminder: Reminder?
     var voice: String?
+    /// The lock screen map shows the whole step, not just around you.
+    var wholeMap: Bool?
 
     struct Search: Codable { var to: Place; var trips: [Trip]; var made: Date }
     struct Reminder: Codable { var to: Place; var at: Date }

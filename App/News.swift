@@ -5,6 +5,10 @@ enum News {
     struct Entry: Identifiable { var version: String, name: String, points: [String]; var id: String { version } }
 
     static let log = [
+        Entry(version: "0.2.8", name: "Bigger map", points: [
+            "The lock screen map fills the whole card and follows you street by street",
+            "Zoom out to see the whole step, or back in, without unlocking",
+        ]),
         Entry(version: "0.2.7", name: "Quiet days", points: [
             "Says why when there's nothing to ride, like on Christmas Day",
             "Skips rides that are mostly walking, and shows the walk when nothing beats it",
