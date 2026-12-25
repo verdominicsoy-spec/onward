@@ -4,6 +4,7 @@ struct ChoicesPanel: View {
     @Environment(Session.self) private var session
     @Environment(\.horizontalSizeClass) private var width
     @State private var picking = false
+    @Namespace private var ring
 
     var body: some View {
         @Bindable var session = session
@@ -36,7 +37,7 @@ struct ChoicesPanel: View {
                 Finding().frame(maxWidth: .infinity, minHeight: 120).transition(.blurReplace)
             } else {
                 Rows(max: width == .regular ? 340 : session.reminder == nil ? 260 : 232, spacing: 8) {
-                    ForEach(session.choices) { c in ChoiceRow(choice: c, on: c.id == session.chosen, trouble: session.trouble(c.trip.legs)) { session.chosen = c.id } }
+                    ForEach(Array(session.choices.enumerated()), id: \.element.id) { i, c in ChoiceRow(choice: c, on: c.id == session.chosen, ring: ring, trouble: session.trouble(c.trip.legs)) { session.chosen = c.id }.settles(i) }
                 }
                 .opacity(session.searching ? 0.5 : 1)
             }
@@ -52,7 +53,7 @@ struct ChoicesPanel: View {
             else if session.problem != nil { MainButton(title: "Try again") { session.plan() } }
         }
         .animation(.smooth(duration: 0.35), value: session.choices)
-        .animation(.smooth(duration: 0.35), value: session.chosen)
+        .animation(.spring(duration: 0.4, bounce: 0.2), value: session.chosen)
         .animation(.smooth(duration: 0.35), value: session.searching)
         .animation(.smooth(duration: 0.35), value: session.reminder)
         .sensoryFeedback(.selection, trigger: session.chosen) { old, _ in old != nil }
@@ -68,13 +69,13 @@ struct ChoicesPanel: View {
     }
 }
 
-/// The museum's dot walks its horizon while you wait.
+/// The dot walks its horizon while you wait.
 private struct Finding: View {
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var along = 0.0
     var body: some View {
         VStack(spacing: 14) {
-            if Look.museum && !still {
+            if !still {
                 Horizon(value: along).frame(width: 106, height: 20).onAppear { withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { along = 1 } }
             } else { ProgressView() }
             Text("Finding ways there")
@@ -85,6 +86,7 @@ private struct Finding: View {
 private struct ChoiceRow: View {
     var choice: Choice
     var on: Bool
+    var ring: Namespace.ID
     var trouble: String?
     var action: () -> Void
     var body: some View {
@@ -116,8 +118,9 @@ private struct ChoiceRow: View {
                 if let trouble { Notice(text: trouble, font: .footnote) }
             }
             .padding(14)
-            .background(Look.ink.opacity(on ? 0.16 : 0.06), in: .rect(cornerRadius: 16, style: .continuous))
-            .overlay { if on { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Look.accent, lineWidth: 1.5) } }
+            .background(Look.ink.opacity(on ? 0.16 : 0.06), in: Look.tile)
+            // One outline that slides to whichever you pick.
+            .overlay { if on { Look.tile.stroke(Look.accent, lineWidth: 1.5).shadow(color: Look.accent.opacity(Look.museum ? 0 : 0.6), radius: 5).matchedGeometryEffect(id: "ring", in: ring) } }
         }
         .buttonStyle(Press())
         .accessibilityElement(children: .combine)

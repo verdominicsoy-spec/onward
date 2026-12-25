@@ -190,7 +190,15 @@ struct MuseumMap: UIViewRepresentable {
             }
         }
         /// Your own dot goes over the names of stops.
-        func mapView(_ map: MKMapView, didAdd views: [MKAnnotationView]) { for v in views where v.annotation is MKUserLocation { v.zPriority = .max } }
+        func mapView(_ map: MKMapView, didAdd views: [MKAnnotationView]) { 
+            for v in views where v.annotation is MKUserLocation { v.zPriority = .max }
+            // Pinned to the map one after another, like labels in an exhibition.
+            guard !UIAccessibility.isReduceMotionEnabled else { return }
+            for (i, v) in views.filter({ $0.annotation is Stop }).enumerated() {
+                v.transform = CGAffineTransform(scaleX: 0.2, y: 0.2).rotated(by: -0.25); v.alpha = 0
+                UIView.animate(withDuration: 0.55, delay: 0.15 + Double(min(i, 6)) * 0.07, usingSpringWithDamping: 0.6, initialSpringVelocity: 0, options: .allowUserInteraction) { v.transform = .identity; v.alpha = 1 }
+            }
+        }
         func mapView(_ map: MKMapView, didUpdate u: MKUserLocation) { if !framed { look(map, animated: false) } }
         func mapView(_ map: MKMapView, rendererFor o: MKOverlay) -> MKOverlayRenderer { style[ObjectIdentifier(o)] ?? MKOverlayRenderer(overlay: o) }
         func mapView(_ map: MKMapView, viewFor a: MKAnnotation) -> MKAnnotationView? {

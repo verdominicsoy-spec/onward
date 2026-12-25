@@ -24,6 +24,8 @@ enum Look {
     @MainActor static var stop: Color { museum ? pair(0x9E211C, 0xFF9C96) : hex(0xFF9C96) }
     @MainActor static var heavy: Font.Weight { museum ? .medium : .bold }
     @MainActor static var pill: AnyShape { museum ? AnyShape(CutPaper()) : AnyShape(Capsule()) }
+    /// Home, Work and the routes to pick from.
+    @MainActor static var tile: AnyShape { museum ? AnyShape(CutPaper(corner: 16)) : AnyShape(RoundedRectangle(cornerRadius: 16, style: .continuous)) }
     /// For the button in the card's bottom right corner, which is as round as the screen's.
     @MainActor static var cornerPill: AnyShape { museum ? AnyShape(CutPaper(nested: true)) : AnyShape(Capsule()) }
 }
@@ -43,8 +45,10 @@ enum Style: String, CaseIterable, Identifiable { case classic, museum; var id: S
 /// A rounded box cut with scissors: no corner quite matches another.
 struct CutPaper: Shape {
     var nested = false
+    /// The usual corner, for sheets too big to go by their height.
+    var corner: CGFloat?
     func path(in r: CGRect) -> SwiftUI.Path {
-        let d = min(r.height * 0.05, 3), c = min(r.height, r.width) * 0.3
+        let d = min(r.height * 0.05, 3), c = corner ?? min(r.height, r.width) * 0.3
         let p = [CGPoint(x: r.minX + d, y: r.minY), CGPoint(x: r.maxX, y: r.minY + d), CGPoint(x: r.maxX - d, y: r.maxY), CGPoint(x: r.minX, y: r.maxY - d * 0.6)]
         let radius = [c, c * 0.7, nested ? min(r.height * 0.55, 28) : c * 1.15, c * 0.8]
         var path = SwiftUI.Path()
@@ -57,7 +61,7 @@ struct CutPaper: Shape {
 
 /// A card whose top edge is the horizon. Its bottom corners stay square, for the card to round like the screen's. Horizon draws the same curve when it's inset by `side` and as tall as `rise`.
 struct Hill: Shape {
-    static let side: CGFloat = 34
+    static let side: CGFloat = 34, rise: CGFloat = 24
     var rise: CGFloat
     var animatableData: CGFloat { get { rise } set { rise = newValue } }
     func path(in r: CGRect) -> SwiftUI.Path {
@@ -87,6 +91,10 @@ struct Horizon: View, Animatable {
         GeometryReader { g in
             Arc().stroke(Look.ink.opacity(0.2), lineWidth: 2)
             Arc().trim(from: 0, to: t).stroke(Look.accent, style: .init(lineWidth: 4, lineCap: .round))
+                // Light in Classic, ink in the museum.
+                .shadow(color: Look.accent.opacity(Look.museum ? 0 : 0.8), radius: 6)
+            Circle().fill(Look.accent.opacity(0.22)).frame(width: 26, height: 26)
+                .position(x: g.size.width * t, y: g.size.height * (1 - 4 * t * (1 - t)))
             // The same curve, solved for where you are on it.
             Circle().fill(Look.accent).frame(width: 14, height: 14)
                 .position(x: g.size.width * t, y: g.size.height * (1 - 4 * t * (1 - t)))
@@ -138,7 +146,7 @@ struct StepBar: View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.16))
-                Capsule().fill(color).frame(width: max(6, g.size.width * min(1, max(0, value))))
+                Capsule().fill(LinearGradient(colors: [color.opacity(0.55), color], startPoint: .leading, endPoint: .trailing)).shadow(color: color.opacity(0.6), radius: 5).frame(width: max(6, g.size.width * min(1, max(0, value))))
             }
         }
         .frame(height: 6)

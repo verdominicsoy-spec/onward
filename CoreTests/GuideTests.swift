@@ -361,6 +361,9 @@ final class GuideTests: XCTestCase {
         XCTAssertTrue(Ranking.quiet(trips, leaving: first.addingTimeInterval(-9000))?.hasPrefix("Nothing to ride until") == true)
         XCTAssertNil(Ranking.quiet([], leaving: first))
         let christmas = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-25T08:08:00Z"))
+        func asks(_ at: Date) -> Bool { Transitous(userAgent: "").planURL(from: Coord(lat: 52.4, lon: -1.5), to: Coord(lat: 52.38, lon: -1.56), at: at, arriveBy: false, mix: Mix()).absoluteString.contains("BUS") }
+        XCTAssertFalse(asks(christmas))
+        XCTAssertTrue(asks(christmas.addingTimeInterval(86400)))
         XCTAssertTrue(Ranking.quiet([], leaving: christmas)?.contains("Christmas") == true)
         XCTAssertFalse(Ranking.quiet([], leaving: christmas.addingTimeInterval(86400))?.contains("Christmas") == true)
     }

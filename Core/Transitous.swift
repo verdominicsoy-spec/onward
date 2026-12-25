@@ -30,7 +30,8 @@ struct Transitous: Sendable {
         var c = URLComponents(string: base + "/v5/plan")!
         var modes: [String] = []
         if mix.trains { modes += ["RAIL", "SUBWAY", "SUBURBAN"] }
-        if mix.buses { modes += ["BUS", "COACH"] }
+        // Bus companies leave Christmas Day in their timetables, Coventry's included, and then don't run. Long-distance coaches do.
+        if mix.buses { modes += Ranking.christmas(at) ? ["COACH"] : ["BUS", "COACH"] }
         if mix.trams { modes += ["TRAM", "FERRY"] }
         let q = [
             "fromPlace": "\(from.lat),\(from.lon)", "toPlace": "\(to.lat),\(to.lon)",

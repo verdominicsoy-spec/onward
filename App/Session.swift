@@ -38,6 +38,8 @@ final class Session {
     @ObservationIgnored private var askedFor: Leg?
     /// London lines with problems right now.
     private(set) var bad: [String: String] = [:]
+    /// Where you've just got to, for a moment.
+    private(set) var arrived: String?
     /// The keyboard is up for a search.
     var typing = false
     /// Bumped when the map should reframe.
@@ -387,7 +389,10 @@ final class Session {
         guide = nil; status = nil; coming = []; askedFor = nil
         let there = destination?.name
         back()
-        if s != nil, let there { jot("You've arrived at \(there).") }
+        if s != nil, let there { 
+            arrived = there
+            Task { try? await Task.sleep(for: .seconds(12)); if arrived == there { arrived = nil } }
+        }
         memory.save()
     }
 

@@ -8,6 +8,9 @@ struct TripMap: View {
     @State private var aim = 0
     @State private var settle = 0
     @Namespace private var controls
+    /// How much of the route has been drawn, as it runs out from where you are.
+    @State private var shown = 1.0
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var camera: MapCameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
 
     var body: some View {
@@ -34,6 +37,16 @@ struct TripMap: View {
             guard !Task.isCancelled, !Look.museum, session.trip != nil, target == nil else { return }
             await recenter()
         }
+        .task(id: session.chosen) {
+            guard !Look.museum, !still, session.chosen != nil, session.guide == nil else { shown = 1; return }
+            // Newer results can cut in halfway, so carry on from there instead of blinking.
+            let from = shown < 1 ? shown : 0
+            for i in 0...24 {
+                shown = from + (1 - from) * (1 - pow(1 - Double(i) / 24, 3))
+                try? await Task.sleep(for: .milliseconds(30))
+                if Task.isCancelled { return }
+            }
+        }
         .onChange(of: session.frame) { reframe() }
         .onChange(of: session.chosen) { reframe() }
         // The keyboard never moves the map. It measures the space it's in, not itself: its own size depends on the answer, and with a keyboard up that went round forever.
@@ -46,14 +59,17 @@ struct TripMap: View {
             UserAnnotation()
             if let trip = session.trip {
                 ForEach(Array(trip.legs.enumerated()), id: \.offset) { i, leg in
+                    // Each leg gets its turn, first to last.
+                    let part = session.guide == nil ? min(1, max(0, shown * Double(trip.legs.count) - Double(i))) : 1
                     let done = i < (session.guide?.index ?? 0)
                     if leg.mode == .walk {
-                        MapPolyline(coordinates: leg.path.points.map(\.cl))
+                        MapPolyline(coordinates: some(leg.path.points, part))
                             .stroke(Look.ink.opacity(done ? 0.3 : 0.9), style: .init(lineWidth: 5, lineCap: .round, dash: [0.1, 9]))
                     } else {
                         ForEach(Array(leg.drawn.pieces.enumerated()), id: \.offset) { _, piece in
+                            if !done { MapPolyline(coordinates: some(piece, part)).stroke(Look.accent.opacity(0.22), style: .init(lineWidth: 16, lineCap: .round, lineJoin: .round)) }
                             // Faded pieces would show darker spots where round ends overlap.
-                            MapPolyline(coordinates: piece.map(\.cl))
+                            MapPolyline(coordinates: some(piece, part))
                                 .stroke(Look.accent.opacity(done ? 0.3 : 1), style: .init(lineWidth: 6, lineCap: done ? .butt : .round, lineJoin: .round))
                         }
                         Annotation(Say.place(leg.from.name), coordinate: leg.from.coord.cl) { StopDot() }
@@ -81,6 +97,8 @@ struct TripMap: View {
         }
     }
 
+    private func some(_ c: [Coord], _ part: Double) -> [CLLocationCoordinate2D] { c.prefix(part >= 1 ? c.count : Int(Double(c.count) * part)).map(\.cl) }
+
     /// Where the compass and location buttons go: under the Duo's clock column when it's closed, beside the card when it's open.
     struct Dock: Equatable { var right: Double, bottom: Double, across = false }
     private var dock: Dock? {
@@ -90,8 +108,8 @@ struct TripMap: View {
         if !card.intersects(frame) { return Dock(right: 13, bottom: 13) }
         // Beside the card, level with its bottom.
         if card.width < frame.width * 0.6 { return Dock(right: frame.maxX - card.minX + 12, bottom: max(12, frame.maxY - card.maxY)) }
-        // Above the card, if there's room left under the column, which ends about 230 points down. The museum's card slopes away at the side, so follow it down.
-        let top = card.minY + (Look.museum ? 16 : 0), room = top - frame.minY - 230
+        // Above the card, if there's room left under the column, which ends about 230 points down. The card slopes away at the side, so follow it down.
+        let top = card.minY + 16, room = top - frame.minY - 230
         return room < 52 ? nil : Dock(right: 26, bottom: frame.maxY - top + 8, across: room < 106)
     }
 
@@ -137,8 +155,13 @@ private struct StopDot: View {
 }
 
 private struct Pin: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var down = false
     var body: some View {
         Image(systemName: "mappin").font(.headline).foregroundStyle(.black).frame(width: 32, height: 32)
             .background(Look.accent, in: .circle).overlay { Circle().stroke(.black.opacity(0.5), lineWidth: 1) }
+            .shadow(color: Look.accent.opacity(0.6), radius: 8)
+            .scaleEffect(down || still ? 1 : 0.1, anchor: .bottom).offset(y: down || still ? 0 : -30)
+            .onAppear { withAnimation(.spring(duration: 0.55, bounce: 0.45).delay(0.35)) { down = true } }
     }
 }

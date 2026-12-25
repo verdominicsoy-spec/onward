@@ -5,6 +5,14 @@ enum News {
     struct Entry: Identifiable { var version: String, name: String, points: [String]; var id: String { version } }
 
     static let log = [
+        Entry(version: "0.3.0", name: "All in", points: [
+            "Classic has the curved card too, with your progress running along its edge in light",
+            "Classic: glass edges, a glowing route that draws itself, and pins that drop in",
+            "Museum: real paper grain, cut-paper cards, and pieces that settle into place",
+            "The loading line glides down and becomes the top of the card",
+            "A proper moment when you arrive",
+            "No more buses on Christmas Day that aren't really running",
+        ]),
         Entry(version: "0.2.9", name: "Right on time", points: [
             "Walking turns are called at the turn itself. They used to come one turn early",
             "Turns onto a sidewalk or path now say which street, or name something you can see",

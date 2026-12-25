@@ -33,6 +33,7 @@ struct HomePanel: View {
                 }
             }
 
+            if let place = session.arrived { Arrived(place: place).transition(.blurReplace) }
             if let n = session.note { Label(n, systemImage: "checkmark.circle").font(.subheadline).foregroundStyle(Look.accentText).transition(.blurReplace) }
             if let p = session.problem { Notice(text: p) }
 
@@ -45,18 +46,19 @@ struct HomePanel: View {
                 }
             } else if session.filling == nil {
                 HStack(spacing: 10) {
-                    quick("Home", "house.fill", session.memory.home, .home)
-                    quick("Work", "briefcase.fill", session.memory.work, .work)
+                    quick("Home", "house.fill", session.memory.home, .home).settles(0)
+                    quick("Work", "briefcase.fill", session.memory.work, .work).settles(1)
                 }
                 if !session.saved.isEmpty || !session.recents.isEmpty {
                     Rows {
-                        ForEach(session.saved) { p in kept(p, "star.fill") }
-                        ForEach(session.recents.prefix(3)) { p in kept(p, "clock") }
+                        ForEach(Array(session.saved.enumerated()), id: \.element.id) { i, p in kept(p, "star.fill").settles(i + 2) }
+                        ForEach(Array(session.recents.prefix(3).enumerated()), id: \.element.id) { i, p in kept(p, "clock").settles(i + 2 + session.saved.count) }
                     }
                 }
             }
         }
         .animation(.smooth(duration: 0.35), value: session.note)
+        .animation(.smooth(duration: 0.45), value: session.arrived)
         .animation(.smooth(duration: 0.35), value: session.query.isEmpty)
         .animation(.smooth(duration: 0.35), value: session.filling)
         .onChange(of: typing) { _, now in session.typing = now }
@@ -85,7 +87,7 @@ struct HomePanel: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 14).padding(.vertical, 7).frame(minHeight: 54).background(Look.ink.opacity(0.1), in: .rect(cornerRadius: 16, style: .continuous))
+            .padding(.horizontal, 14).padding(.vertical, 7).frame(minHeight: 54).background(Look.ink.opacity(0.1), in: Look.tile).overlay { Rim(shape: Look.tile).opacity(0.6) }
         }
         .buttonStyle(Press())
         .contextMenu { if place != nil { Button("Change \(name)", systemImage: "pencil") { session.filling = slot } } }
@@ -97,7 +99,7 @@ struct HomePanel: View {
 struct Press: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var still
     func makeBody(configuration c: Configuration) -> some View {
-        c.label.contentShape(.rect).scaleEffect(c.isPressed && !still ? 0.97 : 1).brightness(c.isPressed ? 0.06 : 0)
+        c.label.contentShape(.rect).scaleEffect(c.isPressed && !still ? 0.96 : 1).rotationEffect(.degrees(c.isPressed && !still && Look.museum ? -0.8 : 0)).brightness(c.isPressed ? 0.06 : 0)
             .animation(.spring(duration: 0.25, bounce: 0.3), value: c.isPressed)
     }
 }
@@ -109,7 +111,11 @@ struct MainButton: View {
     var body: some View {
         Button(action: action) {
             Group { if busy { ProgressView().tint(.black) } else { Text(title) } }
-                .font(.headline).foregroundStyle(.black).frame(maxWidth: .infinity, minHeight: 50).background(Look.accent, in: Look.cornerPill)
+                .font(.headline).foregroundStyle(.black).frame(maxWidth: .infinity, minHeight: 50).background {
+                    // Lit from above in Classic, a sheet of clay-colored paper in the museum.
+                    Look.cornerPill.fill(Look.accent).overlay { if Look.museum { Grain().clipShape(Look.cornerPill) } else { Look.cornerPill.fill(LinearGradient(colors: [.white.opacity(0.35), .clear, .black.opacity(0.12)], startPoint: .top, endPoint: .bottom)) } }
+                        .shadow(color: Look.museum ? .black.opacity(0.18) : Look.accent.opacity(0.35), radius: Look.museum ? 3 : 12, y: Look.museum ? 2 : 0)
+                }
         }
         .buttonStyle(Press()).disabled(busy)
     }
@@ -120,7 +126,7 @@ struct RoundButton: View {
     var action: () -> Void
     var body: some View { Button(action: action) { Self.face(symbol) }.buttonStyle(Press()).accessibilityLabel(label) }
     static func face(_ symbol: String) -> some View {
-        Image(systemName: symbol).contentTransition(.symbolEffect(.replace)).font(.body.weight(.semibold)).foregroundStyle(Look.ink).frame(width: 50, height: 50).background(Look.ink.opacity(0.14), in: .circle)
+        Image(systemName: symbol).contentTransition(.symbolEffect(.replace)).font(.body.weight(.semibold)).foregroundStyle(Look.ink).frame(width: 50, height: 50).background(Look.ink.opacity(0.14), in: .circle).overlay { Rim(shape: Circle()).opacity(0.6) }
     }
 }
 

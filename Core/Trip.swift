@@ -153,11 +153,15 @@ enum Ranking {
         return foot.duration < limit || !beaten ? good + [foot] : good
     }
 
+    static func christmas(_ at: Date) -> Bool {
+        var uk = Calendar(identifier: .gregorian); uk.timeZone = TimeZone(identifier: "Europe/London")!
+        let d = uk.dateComponents([.month, .day], from: at)
+        return d.month == 12 && d.day == 25
+    }
+
     /// Why there's little on offer: Christmas, or nothing to ride for two hours.
     static func quiet(_ trips: [Trip], leaving: Date) -> String? {
-        var uk = Calendar(identifier: .gregorian); uk.timeZone = TimeZone(identifier: "Europe/London")!
-        let d = uk.dateComponents([.month, .day], from: leaving)
-        if d.month == 12, d.day == 25 { return "It's Christmas Day, so hardly any trains or buses are running." }
+        if christmas(leaving) { return "It's Christmas Day, so hardly any trains or buses are running." }
         let first = trips.filter { !$0.rides.isEmpty }.map(\.start).min()
         if let first, first.timeIntervalSince(leaving) < 7200 { return nil }
         return first.map { "Nothing to ride until \(Say.when($0))." }

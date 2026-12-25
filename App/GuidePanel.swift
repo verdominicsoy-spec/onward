@@ -13,6 +13,8 @@ struct GuidePanel: View {
                 HStack(alignment: .top, spacing: 14) {
                     Image(systemName: s.symbol).font(.system(size: 30, weight: .semibold)).foregroundStyle(Look.accent).frame(width: 42)
                         .contentTransition(.symbolEffect(.replace))
+                        .symbolEffect(.bounce, options: .nonRepeating, value: s.title)
+                        .shadow(color: Look.accent.opacity(Look.museum ? 0 : 0.5), radius: 8)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(s.title).font(.title2.weight(Look.heavy)).lineLimit(3).minimumScaleFactor(0.8).id(s.title).transition(.blurReplace)
                         Text(s.detail).font(.body).foregroundStyle(Look.ink.opacity(0.8))
@@ -23,14 +25,6 @@ struct GuidePanel: View {
                 .contentShape(.rect).onTapGesture { session.repeatLast() }
                 .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityHint("Says the last direction again")
                 .padding(.trailing, 40).overlay(alignment: .topTrailing) { NoteButton() }
-
-                // Closed, the list of steps needs their room.
-                // The museum's dot walks along the top edge of the card instead.
-                if !listing && !Look.museum {
-                    StepBar(value: s.progress, color: Look.accent)
-                        // As long as the wait for the next update, so it glides.
-                        .animation(.linear(duration: 1), value: s.progress)
-                }
 
                 HStack {
                     figure(s.phase == .waiting ? "Leaves in" : s.phase == .riding ? "Get off in" : "Walk left") { Countdown(until: s.until) }
@@ -65,7 +59,7 @@ struct GuidePanel: View {
                                     ViewThatFits(in: .horizontal) { Text("Automatic. Tap if I missed it."); Text("Tap if I missed it.") }.font(.caption).foregroundStyle(Look.ink.opacity(0.75))
                                 }
                                 .lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 10).padding(.vertical, 7).foregroundStyle(Look.ink)
-                                .frame(maxWidth: .infinity, minHeight: 50).background(Look.ink.opacity(0.14), in: Look.pill)
+                                .frame(maxWidth: .infinity, minHeight: 50).background(Look.ink.opacity(0.14), in: Look.pill).overlay { Rim(shape: Look.pill).opacity(0.6) }
                             }
                             .buttonStyle(Press())
                         }
@@ -112,6 +106,7 @@ struct GuidePanel: View {
             Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 6)
                 .foregroundStyle(red ? Look.stop : Look.ink).frame(maxWidth: .infinity, minHeight: 44)
                 .background(red ? Look.stop.opacity(0.18) : Look.ink.opacity(0.14), in: shape ?? Look.pill)
+                .overlay { Rim(shape: shape ?? Look.pill).opacity(red ? 0.35 : 0.6) }
         }
         .buttonStyle(Press())
     }
