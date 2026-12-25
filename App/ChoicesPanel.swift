@@ -30,7 +30,7 @@ struct ChoicesPanel: View {
             .onChange(of: session.memory.mix) { session.plan() }
 
             if let made = session.savedAt { Notice(text: "No signal. These were saved at \(Say.clock(made)).") }
-            if let p = session.problem { Notice(text: p) }
+            if let p = session.problem ?? session.quiet { Notice(text: p) }
 
             if session.searching && session.choices.isEmpty {
                 Finding().frame(maxWidth: .infinity, minHeight: 120).transition(.blurReplace)
@@ -153,7 +153,7 @@ private struct Chain: View {
                 if i > 0 { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Look.ink.opacity(0.5)) }
                 HStack(spacing: 4) {
                     Image(systemName: l.mode.symbol)
-                    if l.mode == .walk { Text("\(max(1, Int(l.duration / 60)))") }
+                    if l.mode == .walk { Text("\(max(1, Int((l.duration / 60).rounded())))") }
                     else if full || (buses && l.mode == .bus) { Text(l.mode == .train ? (l.company.isEmpty ? l.line : l.company) : l.line).lineLimit(1) }
                 }
             }

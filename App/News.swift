@@ -5,6 +5,11 @@ enum News {
     struct Entry: Identifiable { var version: String, name: String, points: [String]; var id: String { version } }
 
     static let log = [
+        Entry(version: "0.2.7", name: "Quiet days", points: [
+            "Says why when there's nothing to ride, like on Christmas Day",
+            "Skips rides that are mostly walking, and shows the walk when nothing beats it",
+            "Walking minutes match the total",
+        ]),
         Entry(version: "0.2.6", name: "Late buses", points: [
             "If GPS drops while your bus is late, it notices you're still at the stop once GPS is back",
             "After a gap in GPS, the stop count goes back to where you really are",

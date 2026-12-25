@@ -317,6 +317,30 @@ final class GuideTests: XCTestCase {
         XCTAssertLessThan(g.status(now: now).arrival, trip.end.addingTimeInterval(-600))
     }
 
+    func testWalkingBeatsARideThatIsMostlyWalking() throws {
+        let t = Date(timeIntervalSince1970: 1_790_000_000), a = Coord(lat: 52, lon: -1), b = Coord(lat: 52.01, lon: -1)
+        func foot(_ m: Double) -> Trip { .onFoot(from: a, to: b, path: Path([a, b]), moves: [], duration: m * 60, start: t) }
+        // 16 minutes' walk, 4 on a coach, 20 more on foot.
+        var silly = foot(16), coach = silly.legs[0], rest = silly.legs[0]
+        coach.mode = .bus; coach.from.time = t + 960; coach.to.time = t + 1200
+        rest.from.time = t + 1200; rest.to.time = t + 2400
+        silly.legs += [coach, rest]
+        XCTAssertEqual(Ranking.sensible([silly], foot: foot(30), limit: 1350), [foot(30)])
+        // A real ride stays, and a walk past your limit that it beats doesn't show.
+        XCTAssertEqual(Ranking.sensible([silly], foot: foot(90), limit: 1350), [silly])
+        XCTAssertEqual(Ranking.sensible([silly], foot: nil, limit: 1350), [silly])
+    }
+
+    func testSaysWhyThereIsNothingToRide() throws {
+        let trips = try load("coventry"), first = try XCTUnwrap(trips.map(\.start).min())
+        XCTAssertNil(Ranking.quiet(trips, leaving: first.addingTimeInterval(-600)))
+        XCTAssertTrue(Ranking.quiet(trips, leaving: first.addingTimeInterval(-9000))?.hasPrefix("Nothing to ride until") == true)
+        XCTAssertNil(Ranking.quiet([], leaving: first))
+        let christmas = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-25T08:08:00Z"))
+        XCTAssertTrue(Ranking.quiet([], leaving: christmas)?.contains("Christmas") == true)
+        XCTAssertFalse(Ranking.quiet([], leaving: christmas.addingTimeInterval(86400))?.contains("Christmas") == true)
+    }
+
     func testLiveTimes() throws {
         let t = Date(timeIntervalSince1970: 1_790_000_000)
         func due(_ id: String, _ s: Double, _ line: String = "northern") -> Platforms.Due { .init(lineId: line, vehicleId: id, expectedArrival: t + s) }

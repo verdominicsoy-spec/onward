@@ -23,6 +23,8 @@ final class Session {
     private(set) var starting = false
     private(set) var problem: String?
     private(set) var savedAt: Date?
+    /// Why there's hardly anything to ride, when there isn't.
+    private(set) var quiet: String?
     private(set) var guide: Guide?
     private(set) var status: Status?
     private(set) var lastSaid = ""
@@ -150,7 +152,7 @@ final class Session {
         guard let to = destination else { return }
         search?.cancel()
         planned = .now
-        if !quietly { memory.save(); searching = true; problem = nil; savedAt = nil }
+        if !quietly { memory.save(); searching = true; problem = nil; savedAt = nil; quiet = nil }
         search = Task {
             // The first fix can take a moment after opening.
             for _ in 0..<20 where locator.fix == nil { try? await Task.sleep(for: .milliseconds(500)) }
@@ -158,11 +160,13 @@ final class Session {
             guard let here = locator.fix?.coord else { if quietly { return }; problem = "Can't find where you are yet. Try again outside."; searching = false; return }
             do {
                 async let foot = walkTrip(from: here, to: to.coord)
-                let trips = try await ways(from: here, to: to.coord, at: arriveBy ? leave ?? .now : max(leave ?? .now, .now), arriveBy: arriveBy) + (await foot)
+                let rides = try await ways(from: here, to: to.coord, at: arriveBy ? leave ?? .now : max(leave ?? .now, .now), arriveBy: arriveBy)
+                let trips = Ranking.sensible(rides, foot: await foot, limit: walkLimit, arriveBy: arriveBy)
                 guard !Task.isCancelled else { return }
                 if quietly && trips.isEmpty { return }
                 show(quietly: quietly, Ranking.rank(trips, leaving: arriveBy ? trips.map(\.start).max() ?? .now : leave ?? .now))
-                if trips.isEmpty { problem = "No way there with that mix. Turn something else on or allow a longer walk." }
+                quiet = memory.mix.ridesAnything && !arriveBy ? Ranking.quiet(trips, leaving: max(leave ?? .now, .now)) : nil
+                if trips.isEmpty { problem = quiet ?? "No way there with that mix. Turn something else on or allow a longer walk." }
                 else { savedAt = nil; memory.lastSearch = .init(to: to, trips: trips, made: .now); memory.save() }
             } catch {
                 guard !Task.isCancelled, !quietly else { return }
@@ -203,12 +207,13 @@ final class Session {
         return found + more.map { $0.stretched(from: a == nil ? nil : from, to: b == nil ? nil : to) }.filter { arriveBy || $0.start >= at.addingTimeInterval(-20) }
     }
 
-    /// Walking all the way, when that's sane. It ignores the walk limit if walking is all you allowed.
-    private func walkTrip(from: Coord, to: Coord) async -> [Trip] {
-        guard from.distance(to: to) < 8000, let w = await Walker.fetch(from: from, to: to) else { return [] }
-        guard w.duration < Double(memory.mix.maxWalk) * 60 * 1.5 || !memory.mix.ridesAnything else { return [] }
+    private var walkLimit: TimeInterval { Double(memory.mix.maxWalk) * 60 * 1.5 }
+
+    /// Walking all the way, when that's sane.
+    private func walkTrip(from: Coord, to: Coord) async -> Trip? {
+        guard from.distance(to: to) < 8000, let w = await Walker.fetch(from: from, to: to) else { return nil }
         let start = arriveBy ? (leave ?? .now).addingTimeInterval(-w.duration) : leave ?? .now
-        return [.onFoot(from: from, to: to, path: w.path, moves: w.moves, duration: w.duration, start: start)]
+        return .onFoot(from: from, to: to, path: w.path, moves: w.moves, duration: w.duration, start: start)
     }
 
     private func show(quietly: Bool = false, _ c: [Choice]) {
@@ -419,7 +424,7 @@ final class Session {
                     tell(Cue(text: "No signal for a new route. \(Rescue.point(from: here, to: goal))"))
                 }
             case .newTrip:
-                if let trips = try? await ways(from: here, to: to.coord) + walkTrip(from: here, to: to.coord), let best = Ranking.rank(trips, leaving: .now).first {
+                if let rides = try? await ways(from: here, to: to.coord), case let trips = Ranking.sensible(rides, foot: await walkTrip(from: here, to: to.coord), limit: walkLimit), let best = Ranking.rank(trips, leaving: .now).first {
                     memory.lastSearch = .init(to: to, trips: trips, made: .now)
                     let ready = await Platforms.shared.fill(Walker.improve(best.trip))
                     var g = Guide(trip: ready, now: .now)

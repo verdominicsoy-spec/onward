@@ -145,6 +145,24 @@ struct Choice: Identifiable, Hashable, Sendable {
 
 enum Ranking {
     /// The simple one first, then whatever beats it at something, then the rest by departure.
+    /// Leaves out rides that are mostly walking and no quicker than going all the way on foot. The walk joins in when it's within your limit, or nothing beats it.
+    static func sensible(_ rides: [Trip], foot: Trip?, limit: TimeInterval, arriveBy: Bool = false) -> [Trip] {
+        guard let foot else { return rides }
+        let good = rides.filter { $0.duration < foot.duration || $0.walking < foot.duration / 2 }
+        let beaten = good.contains { arriveBy ? $0.start > foot.start : $0.end < foot.end }
+        return foot.duration < limit || !beaten ? good + [foot] : good
+    }
+
+    /// Why there's little on offer: Christmas, or nothing to ride for two hours.
+    static func quiet(_ trips: [Trip], leaving: Date) -> String? {
+        var uk = Calendar(identifier: .gregorian); uk.timeZone = TimeZone(identifier: "Europe/London")!
+        let d = uk.dateComponents([.month, .day], from: leaving)
+        if d.month == 12, d.day == 25 { return "It's Christmas Day, so hardly any trains or buses are running." }
+        let first = trips.filter { !$0.rides.isEmpty }.map(\.start).min()
+        if let first, first.timeIntervalSince(leaving) < 7200 { return nil }
+        return first.map { "Nothing to ride until \(Say.when($0))." }
+    }
+
     static func rank(_ trips: [Trip], leaving: Date) -> [Choice] {
         var seen = Set<String>()
         let all = trips.filter { !$0.legs.isEmpty && seen.insert($0.id).inserted }
